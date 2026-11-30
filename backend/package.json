@@ -1,0 +1,22 @@
+{
+  "name": "aushadh-radar-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Serverless backend for Aushadh Radar: outbreak early warning from chemist sales",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "local": "node local-server.mjs",
+    "sync": "node ../scripts/sync-core.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "^1.1.3",
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/client-sns": "^3.700.0",
+    "@aws-sdk/client-textract": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  }
+}

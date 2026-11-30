@@ -1,0 +1,180 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Aushadh Radar - outbreak early warning for Mumbai from chemist bills.
+  Website and API served over HTTPS through API Gateway and Lambda, private S3 bucket, DynamoDB, Textract, Bedrock, SNS, EventBridge.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Email address that receives outbreak alerts (confirm the subscription email from AWS). Leave empty to skip.
+  BedrockModelId:
+    Type: String
+    Default: anthropic.claude-opus-5-5
+    Description: Claude model on Amazon Bedrock (bedrock-mantle endpoint).
+  AiEnabled:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Set to false to run without Bedrock (dictionary and standard advisories only).
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 1024
+    Timeout: 29
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref Table
+        TOPIC_ARN: !Ref AlertTopic
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        AI_ENABLED: !Ref AiEnabled
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Aushadh Radar
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Aushadh Radar API (bills, state, advisories, simulation controls)
+      CodeUri: ../backend/
+      Handler: src/handlers/api.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertTopic.TopicName }
+        - Statement:
+            - Effect: Allow
+              Action: textract:DetectDocumentText
+              Resource: '*'
+            - Effect: Allow
+              Action: bedrock-mantle:CreateInference
+              Resource: '*'
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+
+  DetectorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Aushadh Radar scheduled outbreak check and alerting
+      CodeUri: ../backend/
+      Handler: src/handlers/detector.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertTopic.TopicName }
+        - Statement:
+            - Effect: Allow
+              Action: bedrock-mantle:CreateInference
+              Resource: '*'
+      Events:
+        Every6Hours:
+          Type: Schedule
+          Properties:
+            Schedule: rate(6 hours)
+
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  SiteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Serves the Aushadh Radar website from the private S3 bucket over HTTPS
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          SITE_BUCKET: !Ref SiteBucket
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref SiteBucket }
+      InlineCode: |
+        const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
+        const s3 = new S3Client({});
+        const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8' };
+        const TEXT = new Set(['html', 'js', 'css', 'json', 'svg', 'txt']);
+        exports.handler = async (event) => {
+          let key = decodeURIComponent(event.rawPath || '/').replace(/^\/+/, '');
+          if (!key || key.endsWith('/')) key += 'index.html';
+          if (key.includes('..')) return { statusCode: 400, body: 'Bad request' };
+          try {
+            const r = await s3.send(new GetObjectCommand({ Bucket: process.env.SITE_BUCKET, Key: key }));
+            const buf = Buffer.from(await r.Body.transformToByteArray());
+            const ext = key.split('.').pop().toLowerCase();
+            const isText = TEXT.has(ext);
+            return {
+              statusCode: 200,
+              headers: { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': key === 'index.html' ? 'no-cache' : 'public, max-age=300' },
+              isBase64Encoded: !isText,
+              body: isText ? buf.toString('utf8') : buf.toString('base64')
+            };
+          } catch (e) {
+            return { statusCode: e.name === 'NoSuchKey' ? 404 : 500, headers: { 'content-type': 'text/plain' }, body: e.name === 'NoSuchKey' ? 'Not found' : 'Error' };
+          }
+        };
+      Events:
+        Root:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /, Method: GET }
+        Files:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: '/{proxy+}', Method: GET }
+
+Outputs:
+  SiteUrl:
+    Description: Open this link
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  SiteBucketName:
+    Value: !Ref SiteBucket
+  ApiDirectUrl:
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  TableName:
+    Value: !Ref Table
+  AlertTopicArn:
+    Value: !Ref AlertTopic

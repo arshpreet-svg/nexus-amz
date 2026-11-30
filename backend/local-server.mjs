@@ -1,0 +1,35 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createService } from './src/core/service.mjs';
+import { createMemoryStore } from './src/core/store-memory.mjs';
+import { route } from './src/core/router.mjs';
+
+const PORT = Number(process.env.PORT || 8080);
+const ROOT = resolve(fileURLToPath(new URL('../frontend/', import.meta.url)));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
+
+const svc = createService({ store: createMemoryStore(), mode: 'local' });
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/')) {
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 8_000_000) { res.writeHead(413).end(); return; } }
+    let body = {};
+    try { body = raw ? JSON.parse(raw) : {}; } catch { res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Request body must be JSON"}'); return; }
+    const out = await route(svc, req.method, url.pathname, Object.fromEntries(url.searchParams), body);
+    res.writeHead(out.status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(out.body));
+    return;
+  }
+  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '') || 'index.html';
+  const file = resolve(join(ROOT, rel));
+  if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' }).end(data);
+  } catch {
+    res.writeHead(404).end('Not found');
+  }
+}).listen(PORT, () => console.log(`Aushadh Radar running at http://localhost:${PORT}`));

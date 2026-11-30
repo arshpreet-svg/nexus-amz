@@ -1,0 +1,44 @@
+import { createService } from '../core/service.mjs';
+import { route } from '../core/router.mjs';
+import { createDynamoStore } from '../aws/store-dynamo.mjs';
+import { createTextractOcr } from '../aws/ocr-textract.mjs';
+import { createBedrockAi } from '../aws/ai-bedrock.mjs';
+import { createSnsNotify } from '../aws/notify-sns.mjs';
+
+let service;
+export function getService() {
+  if (!service) {
+    service = createService({
+      store: createDynamoStore(process.env.TABLE_NAME),
+      ocr: createTextractOcr(),
+      ai: process.env.AI_ENABLED === 'false' ? null : createBedrockAi(),
+      notify: process.env.TOPIC_ARN ? createSnsNotify(process.env.TOPIC_ARN) : null,
+      mode: 'aws'
+    });
+  }
+  return service;
+}
+
+export const handler = async event => {
+  const method = event.requestContext?.http?.method || event.httpMethod || 'GET';
+  const path = event.rawPath || event.path || '/';
+  let body = {};
+  if (event.body) {
+    try {
+      const raw = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body;
+      body = JSON.parse(raw);
+    } catch {
+      return respond(400, { error: 'Request body must be JSON' });
+    }
+  }
+  const res = await route(getService(), method, path, event.queryStringParameters || {}, body);
+  return respond(res.status, res.body);
+};
+
+function respond(statusCode, body) {
+  return {
+    statusCode,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    body: JSON.stringify(body)
+  };
+}

@@ -1,0 +1,460 @@
+import { init, api } from './api.js';
+import * as apiModule from './api.js';
+import { drawSampleBill, sampleText } from './sample-bill.js';
+
+const $ = id => document.getElementById(id);
+const LEVEL_NAME = { normal: 'Normal', watch: 'Watch', alert: 'Alert', high: 'High alert' };
+const RANK = { normal: 0, watch: 1, alert: 2, high: 3 };
+const WINDOW = 3, BASELINE = 14;
+
+let S = null;
+let sel = { ward: 'M/E', syndrome: 'gastro' };
+let filter = 'top';
+let follow = true;
+let playing = false, busy = false;
+let photoData = null;
+const adviceCache = new Map();
+let health = { ocr: false, ai: false, notify: false };
+
+function el(tag, props = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return n;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtNum = n => new Intl.NumberFormat('en-IN').format(n);
+function dateOf(day) {
+  const d = new Date(S.startDate + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + day);
+  return d;
+}
+const fmtDate = (day, opts = { day: 'numeric', month: 'short' }) => dateOf(day).toLocaleDateString('en-IN', { ...opts, timeZone: 'UTC' });
+const fmtIso = iso => iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
+const synLabel = id => (S.syndromes.find(s => s.id === id) || { label: id }).label;
+const synShort = id => (S.syndromes.find(s => s.id === id) || { short: id }).short;
+const ward = id => S.wards.find(w => w.id === id);
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 5200);
+}
+
+function render() {
+  if (!S) return;
+  const online = apiModule.mode === 'online';
+  const onAws = online && health.mode === 'aws';
+  $('mode').textContent = onAws ? 'Live on AWS' : online ? 'Local server' : 'Offline demo (in browser)';
+  $('mode').className = 'mode' + (onAws ? ' live' : '');
+  $('dateText').textContent = fmtDate(S.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  $('dayLabel').textContent = `Day ${S.day + 1} of ${S.maxDay + 1} · Monsoon 2026, simulated replay`;
+  const range = $('dayRange');
+  range.min = S.firstDay; range.max = S.maxDay; range.value = S.day;
+  $('rangeLabel').textContent = fmtDate(S.day);
+  $('next').disabled = busy || S.day >= S.maxDay;
+  $('play').disabled = S.day >= S.maxDay && !playing;
+  $('play').querySelector('span').textContent = playing ? 'Pause' : 'Play season';
+
+  $('kLead').textContent = S.stats.avgLeadDays == null ? '–' : `${S.stats.avgLeadDays} days`;
+  $('kActive').textContent = S.stats.activeAlerts;
+  $('kBills').textContent = fmtNum(S.stats.billsAnalysed);
+  $('kWards').textContent = S.stats.wardsMonitored;
+
+  renderChips(); renderMap(); renderAlerts(); renderDetail(); renderFeed();
+  $('services').textContent = online
+    ? `Textract ${health.ocr ? 'on' : 'off'} · Bedrock ${health.ai ? 'on' : 'off'} · SNS alerts ${health.notify ? 'on' : 'off'}`
+    : 'Offline mode: photo scanning and AI need the AWS backend';
+}
+
+function renderChips() {
+  const box = $('chips');
+  if (box.childElementCount) {
+    for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.f === filter));
+    return;
+  }
+  const opts = [['top', 'Strongest signal'], ...S.syndromes.map(s => [s.id, s.short])];
+  for (const [f, label] of opts) {
+    box.append(el('button', { class: 'chip', type: 'button', 'data-f': f, 'aria-pressed': String(f === filter), onclick: () => { filter = f; if (f !== 'top') { sel.syndrome = f; follow = false; } render(); } }, label));
+  }
+}
+
+function tileInfo(w) {
+  if (filter === 'top') return w.top.level === 'normal' ? { level: 'normal' } : { level: w.top.level, syndrome: w.top.syndrome, ratio: w.top.ratio };
+  const s = w.scores[filter];
+  return { level: s.level, syndrome: filter, ratio: s.ratio };
+}
+
+function renderMap() {
+  const map = $('map');
+  map.querySelectorAll('.tile').forEach(t => t.remove());
+  for (const w of S.wards) {
+    const info = tileInfo(w);
+    const lv = info.level === 'normal' ? '' : `${LEVEL_NAME[info.level]} · ${synShort(info.syndrome)} ×${info.ratio}`;
+    const t = el('button', {
+      type: 'button', class: `tile ${info.level}${w.id === sel.ward ? ' sel' : ''}${info.level === 'high' ? ' pulse' : ''}`,
+      style: `grid-column:${w.col + 1};grid-row:${w.row + 1}`,
+      'aria-label': `Ward ${w.id}, ${w.name}: ${LEVEL_NAME[info.level]}${info.syndrome ? ', ' + synLabel(info.syndrome) : ''}`,
+      onclick: () => {
+        follow = false;
+        sel = { ward: w.id, syndrome: info.syndrome || (filter !== 'top' ? filter : bestSyndrome(w)) };
+        render();
+        $('detailTitle').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+      }
+    }, el('span', { class: 'code', text: w.id }), el('span', { class: 'nm', text: w.name }), el('span', { class: 'lv', text: lv }));
+    map.append(t);
+  }
+}
+
+function bestSyndrome(w) {
+  let best = S.syndromes[0].id, z = -Infinity;
+  for (const s of S.syndromes) if (w.scores[s.id].z > z) { z = w.scores[s.id].z; best = s.id; }
+  return best;
+}
+
+function renderAlerts() {
+  const box = $('alerts');
+  box.replaceChildren();
+  const active = S.events.filter(e => e.active);
+  const past = S.events.filter(e => !e.active);
+  const watches = S.wards.filter(w => w.top.level === 'watch');
+  $('alertsSub').textContent = `${active.length} active · ${past.length} ended · ${watches.length} on watch`;
+  if (!S.events.length) {
+    box.append(el('div', { class: 'empty', text: 'No alerts yet. Every ward is within its normal range. Press Play season to watch the monsoon unfold.' }));
+  }
+  for (const e of [...active, ...past].slice(0, 8)) {
+    const w = ward(e.ward);
+    const strong = RANK[e.levelNow] >= RANK.alert;
+    const level = e.active ? (strong ? e.levelNow : 'watch') : 'normal';
+    const pillText = !e.active ? 'Ended' : strong ? LEVEL_NAME[level] : 'Easing';
+    const hosp = e.official != null
+      ? el('span', { class: 'lead-tag', text: `Hospital reports flagged it ${fmtIso(e.officialDate)}: ${e.lead} day${e.lead === 1 ? '' : 's'} later` })
+      : el('span', { text: 'Hospital reports: not flagged yet' });
+    const ratio = e.active ? w.scores[e.syndrome].ratio : e.peakRatio;
+    box.append(el('button', {
+      type: 'button', class: 'alert-row' + (sel.ward === e.ward && sel.syndrome === e.syndrome ? ' sel' : ''),
+      onclick: () => { follow = false; sel = { ward: e.ward, syndrome: e.syndrome }; render(); }
+    },
+      el('span', { class: `pill ${level}`, text: pillText }),
+      el('span', {}, el('b', { text: `${synLabel(e.syndrome)} · ${e.ward} ${w.name}` }), el('small', { text: `Radar alert ${fmtIso(e.onsetDate)}. ` }, hosp)),
+      el('span', { class: 'ratio', text: `×${ratio}` })
+    ));
+  }
+  if (watches.length) {
+    box.append(el('p', { class: 'note', text: 'On watch: ' + watches.map(w => `${w.id} ${synShort(w.top.syndrome)}`).join(', ') }));
+  }
+}
+
+function renderDetail() {
+  const w = ward(sel.ward);
+  if (!w) return;
+  const synSel = $('synSelect');
+  if (!synSel.childElementCount) {
+    for (const s of S.syndromes) synSel.append(el('option', { value: s.id, text: s.label }));
+    synSel.addEventListener('change', () => { follow = false; sel.syndrome = synSel.value; render(); });
+  }
+  synSel.value = sel.syndrome;
+  const title = $('detailTitle');
+  title.replaceChildren(document.createTextNode(w.id + ' '), el('span', { text: w.name }));
+  const sc = w.scores[sel.syndrome];
+  const ev = S.events.find(e => e.ward === sel.ward && e.syndrome === sel.syndrome && e.active)
+    || S.events.find(e => e.ward === sel.ward && e.syndrome === sel.syndrome);
+  $('detailSub').textContent = `${synLabel(sel.syndrome)}: ${LEVEL_NAME[sc.level].toLowerCase()}. ` +
+    (ev ? `Radar alert on ${fmtIso(ev.onsetDate)}` + (ev.official != null ? `, hospital reports flagged it ${ev.lead} days later.` : ', not yet visible in hospital reports.') : 'No alert for this group in this ward.');
+  drawChart(ev);
+  const facts = $('facts');
+  facts.replaceChildren(
+    el('div', {}, el('b', { text: `${sc.recent}` }), 'bills in last 3 days'),
+    el('div', {}, el('b', { text: `${sc.expected}` }), 'expected normally'),
+    el('div', {}, el('b', { text: `×${sc.ratio}` }), 'compared with normal'),
+    el('div', {}, el('b', { text: `×${sc.shareRatio}` }), 'share of all bills')
+  );
+  renderAdvisory(sc, ev);
+}
+
+async function renderAdvisory(sc, ev) {
+  const box = $('advisoryBox');
+  const relevant = RANK[sc.level] >= RANK.alert || (ev && ev.active);
+  if (!relevant) { box.hidden = true; return; }
+  box.hidden = false;
+  const key = `${sel.ward}|${sel.syndrome}|${S.day}`;
+  const target = $('advisory');
+  if (adviceCache.has(key)) {
+    const a = adviceCache.get(key);
+    target.textContent = a.text;
+    $('advSource').textContent = a.source === 'ai' ? 'Written by Claude on Amazon Bedrock' : 'Standard protocol';
+    return;
+  }
+  target.textContent = 'Preparing advisory…';
+  $('advSource').textContent = '';
+  try {
+    const a = await api('GET', '/api/advice', { query: { ward: sel.ward, syndrome: sel.syndrome, day: S.day } });
+    adviceCache.set(key, a);
+    if (key === `${sel.ward}|${sel.syndrome}|${S.day}`) {
+      target.textContent = a.text;
+      $('advSource').textContent = a.source === 'ai' ? 'Written by Claude on Amazon Bedrock' : 'Standard protocol';
+    }
+  } catch (err) {
+    target.textContent = 'Advisory unavailable: ' + err.message;
+  }
+}
+
+function baselineBand(xs, t) {
+  const b0 = t - WINDOW - BASELINE + 1, b1 = t - WINDOW;
+  if (b0 < 0) return null;
+  let s = 0; for (let d = b0; d <= b1; d++) s += xs[d];
+  const mu = s / BASELINE;
+  let v = 0; for (let d = b0; d <= b1; d++) v += (xs[d] - mu) ** 2;
+  const sd = Math.max(Math.sqrt(v / (BASELINE - 1)), Math.sqrt(Math.max(mu, 1)));
+  return [Math.max(0, mu - 2 * sd), mu + 2 * sd];
+}
+
+const probe = document.createElement('span');
+probe.style.display = 'none';
+document.body.append(probe);
+function resolveColor(name) { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }
+
+let chartGeom = null;
+function drawChart(ev, hoverX) {
+  const svg = $('chart');
+  const W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  const xs = S.counts[sel.ward][sel.syndrome], hs = S.hospital[sel.ward][sel.syndrome];
+  const n = xs.length;
+  const m = { l: 34, r: 12, t: 26, b: 28 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  let max = 4;
+  for (let d = 0; d < n; d++) max = Math.max(max, xs[d], hs[d]);
+  const bands = [];
+  const freezeAt = ev ? ev.onset : Infinity;
+  for (let d = 0; d < n; d++) {
+    const b = d > freezeAt ? bands[freezeAt] || baselineBand(xs, d) : baselineBand(xs, d);
+    bands.push(b); if (b) max = Math.max(max, b[1]);
+  }
+  const step = max > 40 ? 10 : max > 16 ? 5 : 2;
+  const yMax = Math.ceil(max * 1.1 / step) * step;
+  const span = Math.max(S.maxDay, 1);
+  const X = d => m.l + (d / span) * pw;
+  const Y = v => m.t + ph - (v / yMax) * ph;
+  const c = resolveColor;
+  let s = '';
+  for (let v = 0; v <= yMax; v += step) {
+    s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c('--line')}" />`;
+    s += `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  const tickEvery = pw < 420 ? 14 : 7;
+  for (let d = 0; d <= S.maxDay; d += tickEvery) s += `<text x="${X(d)}" y="${H - 8}" text-anchor="middle">${fmtDate(d)}</text>`;
+  let top = '', bottom = '';
+  for (let d = 0; d < n; d++) if (bands[d]) { top += `${top ? 'L' : 'M'}${X(d)},${Y(bands[d][1])}`; }
+  for (let d = n - 1; d >= 0; d--) if (bands[d]) bottom += `L${X(d)},${Y(bands[d][0])}`;
+  if (top) s += `<path d="${top}${bottom}Z" fill="${c('--brand')}" fill-opacity="0.18" />`;
+  if (ev) {
+    s += `<line x1="${X(ev.onset)}" x2="${X(ev.onset)}" y1="${m.t}" y2="${m.t + ph}" stroke="${c('--high')}" stroke-width="2" />`;
+    s += `<text x="${X(ev.onset) + 5}" y="${m.t - 8}" style="fill:${c('--high')};font-weight:700">Radar alert</text>`;
+    if (ev.official != null && ev.official <= S.day) {
+      s += `<line x1="${X(ev.official)}" x2="${X(ev.official)}" y1="${m.t + 18}" y2="${m.t + ph}" stroke="${c('--hosp')}" stroke-width="2" stroke-dasharray="4 4" />`;
+      s += `<text x="${X(ev.official) + 5}" y="${m.t + 30}" style="font-weight:700">Hospitals flag it</text>`;
+      const y = m.t + 6;
+      s += `<path d="M${X(ev.onset)},${y} H${X(ev.official)}" stroke="${c('--brand')}" stroke-width="3" />`;
+      s += `<text x="${(X(ev.onset) + X(ev.official)) / 2}" y="${y - 4}" text-anchor="middle" style="fill:${c('--brand')};font-weight:800">${ev.lead} days earlier</text>`;
+    }
+  }
+  const line = (arr, stroke, dash, width) => {
+    let p = '';
+    for (let d = 0; d < n; d++) p += `${d ? 'L' : 'M'}${X(d)},${Y(arr[d])}`;
+    return `<path d="${p}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
+  };
+  s += line(hs, c('--hosp'), '5 4', 2);
+  s += line(xs, c('--chart'), '', 2.5);
+  s += `<circle cx="${X(n - 1)}" cy="${Y(xs[n - 1])}" r="4.5" fill="${c('--chart')}" stroke="${c('--panel')}" stroke-width="2"/>`;
+  chartGeom = { X, Y, m, pw, n, xs, hs, bands, span };
+  if (hoverX != null) {
+    const d = Math.max(0, Math.min(n - 1, Math.round((hoverX - m.l) / pw * span)));
+    s += `<line x1="${X(d)}" x2="${X(d)}" y1="${m.t}" y2="${m.t + ph}" stroke="${c('--muted')}" stroke-dasharray="2 3"/>`;
+    s += `<circle cx="${X(d)}" cy="${Y(xs[d])}" r="4" fill="${c('--chart')}"/>`;
+    const tip = $('tip');
+    tip.hidden = false;
+    tip.replaceChildren(
+      el('b', { text: fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' }) }), el('br'),
+      `Chemist bills: ${xs[d]}`, el('br'),
+      `Hospital cases: ${hs[d]}`,
+      ...(bands[d] ? [el('br'), `Normal range: ${Math.round(bands[d][0])}–${Math.round(bands[d][1])}`] : [])
+    );
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(W - tw, X(d) - tw / 2)) + 'px';
+    tip.style.top = (m.t + 36) + 'px';
+  }
+  svg.innerHTML = s;
+}
+
+const chartEl = $('chart');
+chartEl.addEventListener('pointermove', e => {
+  if (!S) return;
+  const ev = S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome && x.active) || S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome);
+  drawChart(ev, e.clientX - chartEl.getBoundingClientRect().left);
+});
+chartEl.addEventListener('pointerleave', () => { $('tip').hidden = true; if (S) renderDetailChartOnly(); });
+function renderDetailChartOnly() {
+  const ev = S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome && x.active) || S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome);
+  drawChart(ev);
+}
+new ResizeObserver(() => { if (S) renderDetailChartOnly(); }).observe($('fig'));
+
+function renderFeed() {
+  const box = $('feed');
+  box.replaceChildren();
+  if (!S.recentBills.length) {
+    box.append(el('p', { class: 'muted', text: 'No bills reported yet in this replay. Try the form, or use a sample bill.' }));
+    return;
+  }
+  for (const b of S.recentBills) {
+    const groups = b.syndromes.length ? b.syndromes.map(synShort).join(', ') : 'no tracked group';
+    box.append(el('div', {}, el('span', { text: `Ward ${b.ward} · ${b.medicines.length} medicine${b.medicines.length === 1 ? '' : 's'} · ${b.source}` }), el('span', { class: 'gtag', text: groups })));
+  }
+}
+
+function applyState(next, notified = []) {
+  S = next;
+  if (follow) {
+    const newest = notified.length ? notified[notified.length - 1] : null;
+    if (newest) sel = { ward: newest.ward, syndrome: newest.syndrome };
+    else {
+      const act = S.events.find(e => e.active);
+      if (act) sel = { ward: act.ward, syndrome: act.syndrome };
+    }
+  }
+  for (const n of notified) toast(`Alert sent to ward team: ${synLabel(n.syndrome)} in ${n.ward} ${ward(n.ward).name}`);
+  render();
+}
+
+async function step() {
+  const r = await api('POST', '/api/sim/advance');
+  applyState(r.state, r.notified);
+}
+
+async function play() {
+  if (playing) { playing = false; render(); return; }
+  playing = true; follow = true; render();
+  try {
+    while (playing && S.day < S.maxDay) {
+      await step();
+      await sleep(1100);
+    }
+  } catch (err) { toast(err.message); }
+  playing = false; render();
+}
+
+async function guarded(fn) {
+  if (busy) return;
+  busy = true; render();
+  try { await fn(); } catch (err) { toast(err.message); }
+  busy = false; render();
+}
+
+$('play').addEventListener('click', play);
+$('next').addEventListener('click', () => { playing = false; guarded(step); });
+$('reset').addEventListener('click', () => { playing = false; follow = true; adviceCache.clear(); guarded(async () => { applyState(await api('POST', '/api/sim/reset')); toast('Season restarted. Press Play season.'); }); });
+$('dayRange').addEventListener('input', e => { $('rangeLabel').textContent = fmtDate(Number(e.target.value)); });
+$('dayRange').addEventListener('change', e => { playing = false; guarded(async () => { const r = await api('POST', '/api/sim/day', { body: { day: Number(e.target.value) } }); applyState(r.state, r.notified); }); });
+
+function fillWardSelect() {
+  const s = $('ward');
+  for (const w of S.wards.slice().sort((a, b) => a.id.localeCompare(b.id))) s.append(el('option', { value: w.id, text: `${w.id} · ${w.name}` }));
+  s.value = sel.ward;
+}
+
+async function downscale(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('That file could not be opened as an image.')); img.src = url; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function setPhoto(dataUrl) {
+  photoData = dataUrl;
+  const p = $('preview');
+  p.hidden = !dataUrl;
+  if (dataUrl) p.src = dataUrl; else p.removeAttribute('src');
+}
+
+$('photo').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) { setPhoto(null); return; }
+  try { setPhoto(await downscale(f)); $('text').value = ''; } catch (err) { setPhoto(null); toast(err.message); }
+});
+
+const WARD_SAMPLE = { 'M/E': 'gastro', 'K/E': 'dengue', 'P/N': 'lepto' };
+$('sample').addEventListener('click', () => {
+  const w = $('ward').value, syn = WARD_SAMPLE[w] || 'fever';
+  if (apiModule.mode === 'online' && health.ocr) {
+    setPhoto(drawSampleBill(syn, w).toDataURL('image/jpeg', 0.9));
+    $('photo').value = ''; $('text').value = '';
+    toast('Sample bill photo added. Press Analyse and report.');
+  } else {
+    setPhoto(null);
+    $('text').value = sampleText(syn);
+  }
+});
+
+$('billForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const out = $('billResult');
+  const text = $('text').value.trim();
+  if (!photoData && !text) { out.replaceChildren(el('p', { class: 'err', text: 'Add a bill photo or type at least one medicine.' })); return; }
+  const btn = $('submit');
+  btn.disabled = true; btn.textContent = photoData ? 'Reading the bill…' : 'Analysing…';
+  try {
+    const body = { ward: $('ward').value, ...(photoData ? { image: photoData } : { text }) };
+    const r = await api('POST', '/api/bills', { body });
+    const list = el('ul', {}, r.items.length
+      ? r.items.map(i => el('li', {}, el('span', { text: `${i.line} → ${i.generic}` }), el('span', { class: 'gtag', text: i.syndrome ? synShort(i.syndrome) : 'Not tracked' })))
+      : [el('li', {}, el('span', { text: 'No known medicines found on this bill.' }))]);
+    out.replaceChildren(el('div', { class: 'result' },
+      el('b', { text: r.syndromes.length ? `Counted for ward ${r.ward}: ${r.syndromes.map(synLabel).join(', ')}` : `Counted for ward ${r.ward} (no tracked symptom group)` }),
+      list,
+      el('p', { class: 'note', text: `${r.linesRead} lines read from the ${r.source === 'photo' ? 'photo with Amazon Textract' : 'typed list'}${r.aiUsed ? ', unknown names checked by Claude on Amazon Bedrock' : ''}. ${r.ignoredLines} non-medicine lines ignored. Day: ${fmtIso(r.date)}.` })
+    ));
+    setPhoto(null); $('photo').value = ''; $('text').value = '';
+    applyState(await api('GET', '/api/state'));
+  } catch (err) {
+    out.replaceChildren(el('p', { class: 'err', text: err.message }));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyse and report';
+  }
+});
+
+$('revealBox').addEventListener('toggle', async e => {
+  if (!e.target.open || $('reveal').childElementCount) return;
+  try {
+    const sc = await api('GET', '/api/scenario');
+    const ul = $('reveal');
+    ul.append(el('li', { class: 'muted', text: sc.note }));
+    for (const o of sc.outbreaks) ul.append(el('li', { text: `${fmtIso(o.startDate)}: ${o.story} (ward ${o.ward}, ${synLabel(o.syndrome)})` }));
+    for (const v of sc.reportingChanges) ul.append(el('li', { text: `${fmtIso(v.fromDate)}: ${v.story}. Not an outbreak; the radar should stay quiet.` }));
+  } catch (err) { toast(err.message); }
+});
+
+(async () => {
+  health = await init();
+  try {
+    applyState(await api('GET', '/api/state'));
+    fillWardSelect();
+    if (apiModule.mode !== 'online') $('photoNote').textContent = 'Photo scanning needs the AWS backend. In offline mode, type the medicines or use a sample bill.';
+  } catch (err) {
+    $('dateText').textContent = 'Could not load';
+    toast(err.message);
+  }
+})();

@@ -1,0 +1,102 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { SYNDROME_IDS } from '../core/medicines.mjs';
+
+const pad = d => String(d).padStart(3, '0');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ttl = days => Math.floor(Date.now() / 1000) + days * 86400;
+
+export function createDynamoStore(tableName, client = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
+  marshallOptions: { removeUndefinedValues: true }
+})) {
+  const T = tableName;
+
+  async function queryAll(pk, extra = {}) {
+    const out = [];
+    let ExclusiveStartKey;
+    do {
+      const r = await client.send(new QueryCommand({
+        TableName: T, KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': pk }, ExclusiveStartKey, ...extra
+      }));
+      out.push(...(r.Items || []));
+      ExclusiveStartKey = r.LastEvaluatedKey;
+      if (extra.Limit) break;
+    } while (ExclusiveStartKey);
+    return out;
+  }
+
+  async function batchWrite(requests) {
+    const chunks = [];
+    for (let i = 0; i < requests.length; i += 25) chunks.push(requests.slice(i, i + 25));
+    const writeChunk = async chunk => {
+      let pending = chunk;
+      for (let attempt = 0; pending.length && attempt < 8; attempt++) {
+        if (attempt) await sleep(100 * 2 ** attempt);
+        const r = await client.send(new BatchWriteCommand({ RequestItems: { [T]: pending } }));
+        pending = (r.UnprocessedItems && r.UnprocessedItems[T]) || [];
+      }
+      if (pending.length) throw new Error(`DynamoDB did not accept ${pending.length} items`);
+    };
+    for (let i = 0; i < chunks.length; i += 6) await Promise.all(chunks.slice(i, i + 6).map(writeChunk));
+  }
+
+  const toItem = it => {
+    const item = { pk: 'DAY', sk: `${pad(it.day)}#${it.ward}`, ward: it.ward, day: it.day, total: it.total || 0 };
+    for (const s of SYNDROME_IDS) item['c_' + s] = (it.c && it.c[s]) || 0;
+    return item;
+  };
+  const fromItem = item => {
+    const c = {};
+    for (const s of SYNDROME_IDS) c[s] = Number(item['c_' + s] || 0);
+    return { ward: item.ward, day: Number(item.day), total: Number(item.total || 0), c };
+  };
+
+  return {
+    async getMeta() {
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'META', sk: 'meta' } }));
+      return r.Item ? { currentDay: Number(r.Item.currentDay), runId: r.Item.runId, seededAt: r.Item.seededAt } : null;
+    },
+    async putMeta(m) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'META', sk: 'meta', ...m } }));
+    },
+    async replaceDays(items) {
+      await batchWrite(items.map(it => ({ PutRequest: { Item: toItem(it) } })));
+    },
+    async getDays() {
+      return (await queryAll('DAY')).map(fromItem);
+    },
+    async incrementDay(ward, day, syndromes) {
+      const names = { '#t': 'total', '#w': 'ward', '#d': 'day' };
+      const values = { ':one': 1, ':w': ward, ':d': day };
+      const adds = ['#t :one'];
+      syndromes.forEach((s, i) => { names['#s' + i] = 'c_' + s; adds.push(`#s${i} :one`); });
+      await client.send(new UpdateCommand({
+        TableName: T, Key: { pk: 'DAY', sk: `${pad(day)}#${ward}` },
+        UpdateExpression: `SET #w = :w, #d = :d ADD ${adds.join(', ')}`,
+        ExpressionAttributeNames: names, ExpressionAttributeValues: values
+      }));
+    },
+    async putBill(b) {
+      const sk = `${b.at}#${Math.random().toString(36).slice(2, 8)}`;
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'BILL', sk, ...b, expiresAt: ttl(30) } }));
+    },
+    async recentBills(n) {
+      const items = await queryAll('BILL', { ScanIndexForward: false, Limit: n });
+      return items.map(({ pk, sk, expiresAt, ...rest }) => rest);
+    },
+    async hasFlag(k) {
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'FLAG', sk: k } }));
+      return !!r.Item;
+    },
+    async setFlag(k) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'FLAG', sk: k, expiresAt: ttl(90) } }));
+    },
+    async getCache(k) {
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'CACHE', sk: k } }));
+      return r.Item ? r.Item.value : null;
+    },
+    async putCache(k, v) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'CACHE', sk: k, value: v, expiresAt: ttl(90) } }));
+    }
+  };
+}

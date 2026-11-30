@@ -1,0 +1,27 @@
+export function createMemoryStore() {
+  let meta = null;
+  let days = new Map();
+  const flags = new Set(), cache = new Map();
+  let bills = [];
+  const key = (ward, day) => `${day}|${ward}`;
+  const clone = o => JSON.parse(JSON.stringify(o));
+  return {
+    async getMeta() { return meta ? { ...meta } : null; },
+    async putMeta(m) { meta = { ...m }; },
+    async replaceDays(items) { days = new Map(items.map(i => [key(i.ward, i.day), clone(i)])); bills = []; },
+    async getDays() { return [...days.values()]; },
+    async incrementDay(ward, day, syndromes) {
+      const k = key(ward, day);
+      const it = days.get(k) || { ward, day, total: 0, c: {} };
+      it.total = (it.total || 0) + 1;
+      for (const s of syndromes) it.c[s] = (it.c[s] || 0) + 1;
+      days.set(k, it);
+    },
+    async putBill(b) { bills.unshift(clone(b)); if (bills.length > 200) bills.length = 200; },
+    async recentBills(n) { return bills.slice(0, n); },
+    async hasFlag(k) { return flags.has(k); },
+    async setFlag(k) { flags.add(k); },
+    async getCache(k) { return cache.has(k) ? cache.get(k) : null; },
+    async putCache(k, v) { cache.set(k, v); }
+  };
+}

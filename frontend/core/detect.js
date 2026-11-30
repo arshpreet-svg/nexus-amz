@@ -1,0 +1,129 @@
+import { WARD_IDS } from './wards.js';
+import { SYNDROME_IDS } from './medicines.js';
+
+export const LEVELS = ['normal', 'watch', 'alert', 'high'];
+export const WINDOW = 3, BASELINE_DAYS = 14;
+export const MIN_DAY = WINDOW - 1 + BASELINE_DAYS;
+
+export const T = {
+  watch: { z: 3.5, ratio: 1.6, share: 1.3 },
+  alert: { z: 5, ratio: 2.2, share: 1.7 },
+  high: { z: 7, ratio: 3, share: 2.2 }
+};
+
+const rank = l => LEVELS.indexOf(l);
+const sumRange = (xs, from, to) => { let s = 0; for (let d = from; d <= to; d++) s += xs[d] || 0; return s; };
+
+export function score(xs, t, totals, minCount = 10, base = xs) {
+  const x = xs[t] || 0;
+  if (t < MIN_DAY) return { level: 'normal', z: 0, ratio: 1, x, recent: 0, expected: 0, mu: 0, shareRatio: 1 };
+  const recent = sumRange(xs, t - WINDOW + 1, t);
+  const b0 = t - WINDOW - BASELINE_DAYS + 1, b1 = t - WINDOW;
+  const baseSum = sumRange(base, b0, b1);
+  const mu = baseSum / BASELINE_DAYS;
+  let v = 0;
+  for (let d = b0; d <= b1; d++) v += ((base[d] || 0) - mu) ** 2;
+  const sd = Math.sqrt(v / (BASELINE_DAYS - 1));
+  const expected = mu * WINDOW;
+  const spread = Math.max(Math.sqrt(WINDOW) * sd, Math.sqrt(Math.max(expected, 1)), 1);
+  const z = (recent - expected) / spread;
+  const ratio = (recent + 1) / (expected + 1);
+  let shareRatio = ratio;
+  if (totals) {
+    const tr = sumRange(totals, t - WINDOW + 1, t), tb = sumRange(totals, b0, b1);
+    shareRatio = ((recent + 0.5) / (tr + 1)) / ((baseSum + 0.5) / (tb + 1));
+  }
+  let level = 'normal';
+  if (z >= T.high.z && ratio >= T.high.ratio && shareRatio >= T.high.share && recent >= minCount) level = 'high';
+  else if (z >= T.alert.z && ratio >= T.alert.ratio && shareRatio >= T.alert.share && recent >= minCount) level = 'alert';
+  else if (z >= T.watch.z && ratio >= T.watch.ratio && shareRatio >= T.watch.share && recent >= Math.ceil(minCount * 0.6)) level = 'watch';
+  return {
+    level, z: +z.toFixed(2), ratio: +ratio.toFixed(2), x, recent,
+    expected: +expected.toFixed(1), mu, shareRatio: +shareRatio.toFixed(2)
+  };
+}
+
+export function scanSeries(xs, totals, t, minCount = 10) {
+  const base = xs.slice(0, t + 1);
+  const out = [];
+  let prevRaw = 0;
+  for (let d = 0; d <= t; d++) {
+    const sc = score(xs, d, totals, minCount, base);
+    const raw = rank(sc.level);
+    let level = sc.level;
+    if (level === 'high' && prevRaw < rank('alert')) level = 'alert';
+    if (level === 'alert' && prevRaw < rank('watch')) level = 'watch';
+    if (rank(level) >= rank('alert')) base[d] = sc.mu;
+    prevRaw = raw;
+    const { mu, ...rest } = sc;
+    out.push({ ...rest, level });
+  }
+  return out;
+}
+
+export function buildMatrix(items, uptoDay) {
+  const counts = {}, totals = {};
+  for (const w of WARD_IDS) {
+    totals[w] = new Array(uptoDay + 1).fill(0);
+    counts[w] = {};
+    for (const s of SYNDROME_IDS) counts[w][s] = new Array(uptoDay + 1).fill(0);
+  }
+  for (const it of items) {
+    if (it.day > uptoDay || it.day < 0 || !totals[it.ward]) continue;
+    totals[it.ward][it.day] += it.total || 0;
+    for (const s of SYNDROME_IDS) counts[it.ward][s][it.day] += (it.c && it.c[s]) || 0;
+  }
+  return { counts, totals };
+}
+
+export function episodes(scores) {
+  const out = [];
+  let cur = null, quiet = 0;
+  for (let d = 0; d < scores.length; d++) {
+    const sc = scores[d];
+    if (rank(sc.level) >= rank('alert')) {
+      if (!cur) cur = { onset: d, last: d, peakRatio: sc.ratio, peakLevel: sc.level };
+      cur.last = d; quiet = 0;
+      if (sc.ratio > cur.peakRatio) cur.peakRatio = sc.ratio;
+      if (rank(sc.level) > rank(cur.peakLevel)) cur.peakLevel = sc.level;
+    } else if (cur && ++quiet >= 3) { out.push(cur); cur = null; quiet = 0; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+export function officialDay(hospitalSeries, from, t) {
+  const scores = scanSeries(hospitalSeries, null, t, 6);
+  for (let d = Math.max(MIN_DAY, from); d <= t; d++) if (rank(scores[d].level) >= rank('alert')) return d;
+  return null;
+}
+
+export function analyze(items, day, hospitalFn) {
+  const { counts, totals } = buildMatrix(items, day);
+  const levels = {}, wardTop = {}, events = [];
+  for (const w of WARD_IDS) {
+    levels[w] = {};
+    let top = { level: 'normal', syndrome: null, z: 0, ratio: 1 };
+    for (const s of SYNDROME_IDS) {
+      const scores = scanSeries(counts[w][s], totals[w], day);
+      const sc = scores[day];
+      levels[w][s] = sc;
+      if (rank(sc.level) > rank(top.level) || (sc.level === top.level && sc.level !== 'normal' && sc.z > top.z)) top = { ...sc, syndrome: s };
+      for (const ep of episodes(scores)) {
+        let official = null;
+        if (hospitalFn) {
+          const hospital = [];
+          for (let d = 0; d <= day; d++) hospital.push(hospitalFn(w, s, d));
+          official = officialDay(hospital, ep.onset - 3, day);
+        }
+        events.push({
+          ward: w, syndrome: s, onset: ep.onset, last: ep.last, peakRatio: ep.peakRatio, peakLevel: ep.peakLevel,
+          active: day - ep.last < 3, levelNow: sc.level, official, lead: official == null ? null : official - ep.onset
+        });
+      }
+    }
+    wardTop[w] = top;
+  }
+  events.sort((a, b) => (b.active - a.active) || (b.onset - a.onset));
+  return { day, levels, wardTop, events, counts, totals };
+}

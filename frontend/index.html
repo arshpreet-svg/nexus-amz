@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aushadh Radar</title>
+<meta name="description" content="Outbreak early warning for Mumbai from chemist bills. Spots dengue, diarrhoea and leptospirosis clusters days before hospital reports.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a7a48'/%3E%3Cpath d='M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top band">
+  <div class="wrap">
+    <a class="logo" href="#" aria-label="Aushadh Radar home">
+      <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="var(--brand)"/><path d="M14 7h6v7h7v6h-7v7h-6v-7H7v-6h7z" fill="var(--brand-ink)"/><circle cx="27" cy="7" r="3.5" fill="var(--high)" stroke="var(--brand)" stroke-width="1.5"/></svg>
+      <b>Aushadh Radar</b>
+    </a>
+    <span class="tagline">Outbreak early warning from chemist bills · Mumbai</span>
+    <span class="mode" id="mode">Connecting…</span>
+  </div>
+</header>
+
+<section class="hero band">
+  <div class="wrap">
+    <div>
+      <div class="date" id="date"><small id="dayLabel">Monsoon 2026, simulated replay</small><span id="dateText">Loading</span></div>
+      <div class="controls">
+        <button class="btn primary" id="play" aria-label="Play the season"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg><span>Play season</span></button>
+        <button class="btn" id="next" aria-label="Next day"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2l8 6-8 6zM12 2h2v12h-2z" fill="currentColor"/></svg>Next day</button>
+        <button class="btn" id="reset" aria-label="Restart the season">Restart</button>
+        <label class="slider" for="dayRange"><span id="rangeLabel">Day</span><input type="range" id="dayRange" min="0" max="59" value="16"></label>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi lead"><b id="kLead">–</b><span>average early warning before hospital reports</span></div>
+      <div class="kpi"><b id="kActive">–</b><span>active alerts</span></div>
+      <div class="kpi"><b id="kBills">–</b><span>chemist bills analysed</span></div>
+      <div class="kpi"><b id="kWards">24</b><span>BMC wards watched</span></div>
+    </div>
+  </div>
+</section>
+
+<main class="board band">
+  <div class="wrap">
+    <section class="card" aria-labelledby="mapTitle">
+      <div class="card-head"><h2 id="mapTitle">Ward signal map</h2><span class="muted" style="font-size:13px">Schematic, north at top</span></div>
+      <div class="chips" id="chips" role="group" aria-label="Show symptom group"></div>
+      <div class="map" id="map">
+        <div class="park" aria-hidden="true">Sanjay Gandhi National Park</div>
+        <div class="tcreek" aria-hidden="true">Thane Creek</div>
+        <div class="creek" aria-hidden="true">Mumbai Harbour</div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--normal)"></i>Normal</span>
+        <span><i style="background:var(--watch)"></i>Watch</span>
+        <span><i style="background:var(--alert)"></i>Alert</span>
+        <span><i style="background:var(--high)"></i>High alert</span>
+      </div>
+    </section>
+
+    <div class="right">
+      <section class="card" aria-labelledby="alertsTitle">
+        <div class="card-head"><h2 id="alertsTitle">Alerts</h2><span class="muted" style="font-size:13px" id="alertsSub"></span></div>
+        <div class="alerts" id="alerts"></div>
+      </section>
+
+      <section class="card" aria-labelledby="detailTitle">
+        <div class="detail-head">
+          <h2 id="detailTitle">Ward</h2>
+          <div><label for="synSelect" class="muted" style="font-weight:500">Symptom group</label><select id="synSelect"></select></div>
+        </div>
+        <p class="muted" id="detailSub" style="margin-top:6px"></p>
+        <div class="fig" id="fig"><svg id="chart" role="img" aria-label="Daily chemist bills for this symptom group compared with hospital reports"></svg><div class="tip" id="tip" hidden></div></div>
+        <div class="series-legend"><span>Chemist bills per day</span><span class="h">Hospital-reported cases per day</span><span class="b">Normal range (14-day baseline)</span></div>
+        <div class="facts" id="facts"></div>
+        <div class="advisory" id="advisoryBox" hidden>
+          <div class="advisory-head"><h3>Advisory for the ward team</h3><span class="badge" id="advSource"></span></div>
+          <div id="advisory"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<section class="portal band" aria-labelledby="portalTitle">
+  <div class="wrap">
+    <div class="card">
+      <div class="card-head"><h2 id="portalTitle">Chemist portal: report a bill</h2><span class="muted" style="font-size:13px">No patient details are stored</span></div>
+      <form class="form" id="billForm" novalidate>
+        <div>
+          <label for="ward">Pharmacy ward</label>
+          <select id="ward" style="width:100%"></select>
+        </div>
+        <div class="drop">
+          <img id="preview" alt="Bill photo preview" hidden>
+          <div style="flex:1;min-width:12em">
+            <label for="photo">Bill photo</label>
+            <input type="file" id="photo" accept="image/*" capture="environment">
+            <p class="note" id="photoNote">Printed or clear handwritten bills. Read by Amazon Textract, then deleted.</p>
+            <button type="button" class="btn" id="sample" style="margin-top:8px">Use a sample bill</button>
+          </div>
+        </div>
+        <p class="or">or type the medicines</p>
+        <div>
+          <label for="text">Medicines on the bill, one per line</label>
+          <textarea id="text" rows="4" placeholder="Electral powder&#10;Zinconia 20 mg&#10;Dolo 650"></textarea>
+        </div>
+        <button class="btn primary" type="submit" id="submit">Analyse and report</button>
+        <div id="billResult" aria-live="polite"></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Latest reports</h2>
+      <p class="muted" style="margin:6px 0 12px;font-size:14px">What the system keeps from each bill: ward, day and medicine groups. Nothing else.</p>
+      <div class="feed" id="feed"></div>
+    </div>
+  </div>
+</section>
+
+<section class="how band" aria-labelledby="howTitle">
+  <div class="wrap">
+    <h2 id="howTitle" style="font-size:clamp(26px,3.4vw,38px)">People visit the chemist days before the hospital</h2>
+    <p class="muted" style="max-width:68ch;margin-top:8px">During an outbreak, families first buy ORS, paracetamol or papaya-leaf tablets over the counter. Official reports only arrive after hospital visits, lab tests and weekly paperwork. Aushadh Radar reads that early signal.</p>
+    <ol class="steps">
+      <li><b>Chemist uploads a bill</b><p>A photo or typed list. Amazon Textract reads it; the photo is never stored.</p></li>
+      <li><b>Medicines become symptom groups</b><p>A dictionary of Indian brands plus Claude on Amazon Bedrock maps each medicine to a group like gastro or dengue.</p></li>
+      <li><b>Statistics spot the jump</b><p>Each ward is compared with its own last 14 days. The group's share of all bills must rise too, so more reporting is not mistaken for disease.</p></li>
+      <li><b>The ward team is told</b><p>Amazon SNS sends the alert with an advisory of first actions, days before hospital numbers rise.</p></li>
+    </ol>
+    <div class="proof" id="proof">
+      <div><b>90 / 90</b><span>hidden outbreaks caught across 30 simulated seasons</span></div>
+      <div><b>7.5 days</b><span>average warning before hospital reports flag the same outbreak</span></div>
+      <div><b>0.6</b><span>false alarms per season across all 24 wards and 6 symptom groups</span></div>
+      <div><b>5× fewer</b><span>false alarms when 15 new chemists join in Kurla, thanks to the share check (15 → 3 in 30 seasons)</span></div>
+    </div>
+    <details class="reveal" id="revealBox">
+      <summary class="btn" style="display:inline-flex;margin-top:18px">Reveal the hidden outbreaks in this replay</summary>
+      <ul id="reveal" style="margin-top:12px"></ul>
+    </details>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span>Aushadh Radar · Built on AWS for Techfest IIT Bombay. Data shown is a simulated monsoon season; bills you report are real inputs.</span>
+    <span id="services"></span>
+  </div>
+</footer>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

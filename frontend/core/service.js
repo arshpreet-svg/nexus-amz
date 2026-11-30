@@ -1,0 +1,195 @@
+import { generateSeason, hospitalCases, SEASON, dayToDate, prettyDate, OUTBREAKS, VOLUME_JUMPS, HOSPITAL_DELAY } from './simulate.js';
+import { analyze, LEVELS, T, WINDOW, BASELINE_DAYS } from './detect.js';
+import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.js';
+import { WARDS, WARD_IDS, wardById } from './wards.js';
+import { templateAdvice } from './advice.js';
+
+export class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+const MAX_LINES = 60, MAX_LINE_LEN = 120;
+const clampDay = d => Math.max(0, Math.min(SEASON.days - 1, d));
+
+export function createService({ store, ocr = null, ai = null, notify = null, log = console, mode = 'aws' }) {
+  async function reset() {
+    await store.replaceDays(generateSeason());
+    const meta = { currentDay: SEASON.firstPlayableDay, runId: Date.now().toString(36), seededAt: new Date().toISOString() };
+    await store.putMeta(meta);
+    return meta;
+  }
+
+  async function getMeta() {
+    return (await store.getMeta()) || reset();
+  }
+
+  async function compute(day) {
+    const items = await store.getDays();
+    return analyze(items, day, hospitalCases);
+  }
+
+  function hospitalMatrix(day) {
+    const out = {};
+    for (const w of WARD_IDS) {
+      out[w] = {};
+      for (const s of SYNDROME_IDS) {
+        const a = [];
+        for (let d = 0; d <= day; d++) a.push(hospitalCases(w, s, d));
+        out[w][s] = a;
+      }
+    }
+    return out;
+  }
+
+  async function state(dayParam) {
+    const meta = await getMeta();
+    const asked = Number.isFinite(dayParam) ? dayParam : meta.currentDay;
+    const day = clampDay(Math.min(asked, meta.currentDay));
+    const R = await compute(day);
+    let bills = 0;
+    for (const w of WARD_IDS) for (const v of R.totals[w]) bills += v;
+    const active = R.events.filter(e => e.active);
+    const leads = R.events.filter(e => e.lead != null && e.lead > 0).map(e => e.lead);
+    return {
+      mode,
+      day, date: dayToDate(day), currentDay: meta.currentDay, currentDate: dayToDate(meta.currentDay),
+      firstDay: SEASON.firstPlayableDay, maxDay: SEASON.days - 1, startDate: SEASON.startDate,
+      syndromes: SYNDROMES, levels: LEVELS,
+      wards: WARDS.map(w => ({ ...w, top: R.wardTop[w.id], scores: R.levels[w.id] })),
+      events: R.events.map(e => ({
+        ...e, onsetDate: dayToDate(e.onset), officialDate: e.official == null ? null : dayToDate(e.official)
+      })),
+      counts: R.counts, totals: R.totals, hospital: hospitalMatrix(day),
+      stats: {
+        billsAnalysed: bills, wardsMonitored: WARDS.length, activeAlerts: active.length,
+        avgLeadDays: leads.length ? +(leads.reduce((a, b) => a + b, 0) / leads.length).toFixed(1) : null,
+        confirmedByHospitals: leads.length
+      },
+      method: { window: WINDOW, baselineDays: BASELINE_DAYS, thresholds: T, hospitalDelayDays: HOSPITAL_DELAY },
+      recentBills: await store.recentBills(8),
+      services: { ocr: !!ocr, ai: !!ai, notify: !!notify }
+    };
+  }
+
+  async function notifyNew(day) {
+    const meta = await getMeta();
+    const R = await compute(day);
+    const sent = [];
+    for (const e of R.events) {
+      if (!e.active) continue;
+      const key = `${meta.runId}|notify|${e.ward}|${e.syndrome}|${e.onset}`;
+      if (await store.hasFlag(key)) continue;
+      await store.setFlag(key);
+      const adv = await advice(e.ward, e.syndrome, day, R);
+      const w = wardById(e.ward), s = syndromeById(e.syndrome);
+      const subject = `Aushadh Radar: ${s.short} alert in ward ${e.ward} (${w.name})`;
+      const message = `${adv.text}\n\nOpen the dashboard to see the ward's trend.\nSignal date: ${dayToDate(day)}.`;
+      if (notify) {
+        try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
+      }
+      sent.push({ ward: e.ward, syndrome: e.syndrome, onset: e.onset, subject });
+    }
+    return sent;
+  }
+
+  async function advance() {
+    const meta = await getMeta();
+    if (meta.currentDay >= SEASON.days - 1) throw new HttpError(409, 'The simulated season has ended. Reset to replay it.');
+    meta.currentDay += 1;
+    await store.putMeta(meta);
+    const notified = await notifyNew(meta.currentDay);
+    return { notified, state: await state(meta.currentDay) };
+  }
+
+  async function setDay(day) {
+    if (!Number.isInteger(day)) throw new HttpError(400, 'day must be a whole number');
+    const meta = await getMeta();
+    meta.currentDay = Math.max(SEASON.firstPlayableDay, clampDay(day));
+    await store.putMeta(meta);
+    const notified = await notifyNew(meta.currentDay);
+    return { notified, state: await state(meta.currentDay) };
+  }
+
+  async function addBill({ ward, text, image }) {
+    if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
+    let lines = [], source = 'typed';
+    if (image) {
+      if (!ocr) throw new HttpError(501, 'Photo scanning needs the AWS backend. Type the medicines instead.');
+      if (typeof image !== 'string' || image.length > 7_000_000) throw new HttpError(413, 'Photo is too large. Try a smaller photo.');
+      lines = await ocr(image);
+      source = 'photo';
+    } else if (typeof text === 'string' && text.trim()) {
+      lines = text.split(/\r?\n|,|;/);
+    } else {
+      throw new HttpError(400, 'Add a bill photo or type at least one medicine');
+    }
+    lines = lines.map(l => String(l).trim().slice(0, MAX_LINE_LEN)).filter(Boolean).slice(0, MAX_LINES);
+    if (!lines.length) throw new HttpError(422, 'No text could be read from the bill. Try a clearer photo or type the medicines.');
+
+    const { items, unmatched } = classifyLines(lines);
+    let aiUsed = false;
+    if (ai && unmatched.length) {
+      try {
+        const extra = await ai.classifyUnknown(unmatched);
+        for (const x of extra) {
+          if (!x || typeof x.generic !== 'string') continue;
+          const syndrome = SYNDROME_IDS.includes(x.syndrome) ? x.syndrome : null;
+          items.push({ line: String(x.line || '').slice(0, MAX_LINE_LEN), generic: x.generic.slice(0, 60), syndrome, source: 'ai' });
+        }
+        aiUsed = true;
+      } catch (err) { log.error('AI classification failed, dictionary result kept', err); }
+    }
+    const syndromes = [...new Set(items.map(i => i.syndrome).filter(Boolean))];
+    const meta = await getMeta();
+    await store.incrementDay(ward, meta.currentDay, syndromes);
+    await store.putBill({
+      at: new Date().toISOString(), ward, day: meta.currentDay, source,
+      medicines: items.map(i => i.generic), syndromes
+    });
+    return {
+      ward, day: meta.currentDay, date: dayToDate(meta.currentDay), source, aiUsed,
+      linesRead: lines.length, items, syndromes,
+      ignoredLines: lines.length - items.length
+    };
+  }
+
+  async function advice(ward, syndrome, dayParam, precomputed) {
+    if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
+    const meta = await getMeta();
+    const day = clampDay(Math.min(Number.isFinite(dayParam) ? dayParam : meta.currentDay, meta.currentDay));
+    const key = `${meta.runId}|advice|${ward}|${syndrome}|${day}`;
+    const cached = await store.getCache(key);
+    if (cached) return cached;
+    const R = precomputed || await compute(day);
+    const sc = R.levels[ward][syndrome];
+    const ep = R.events.find(e => e.ward === ward && e.syndrome === syndrome && e.onset <= day && day - e.last < 3);
+    const others = SYNDROME_IDS.filter(s => s !== syndrome && R.levels[ward][s].level !== 'normal')
+      .map(s => `${syndromeById(s).label} ${R.levels[ward][s].ratio}×`);
+    const w = wardById(ward), s = syndromeById(syndrome);
+    const ctx = {
+      ward, wardName: w.name, syndrome, syndromeLabel: s.label, level: sc.level,
+      ratio: sc.ratio, recent: sc.recent, expected: sc.expected,
+      onsetDate: prettyDate(ep ? ep.onset : day), daysActive: ep ? day - ep.onset + 1 : 1,
+      otherSignals: others, date: prettyDate(day)
+    };
+    let result = { text: templateAdvice(ctx), source: 'template' };
+    if (ai) {
+      try {
+        const text = await ai.advise(ctx);
+        if (text && text.trim()) result = { text: text.trim(), source: 'ai' };
+      } catch (err) { log.error('AI advisory failed, template used', err); }
+    }
+    await store.putCache(key, result);
+    return result;
+  }
+
+  function scenario() {
+    return {
+      note: 'Simulated monsoon season used for the demo. The detector is never told about these.',
+      outbreaks: OUTBREAKS.map(o => ({ ...o, startDate: dayToDate(o.start) })),
+      reportingChanges: VOLUME_JUMPS.map(v => ({ ...v, fromDate: dayToDate(v.fromDay) }))
+    };
+  }
+
+  return { reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta };
+}
