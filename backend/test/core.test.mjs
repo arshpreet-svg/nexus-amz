@@ -100,3 +100,9 @@ test('AI failure falls back to dictionary and template', async () => {
   const adv = await svc.advice('A', 'gastro');
   assert.equal(adv.source, 'template');
 });
+
+test('OCR failure returns a clear 503 and counts nothing', async () => {
+  const ocr = async () => { throw new Error('SubscriptionRequiredException'); };
+  const svc = createService({ store: createMemoryStore(), ocr, log: { error() {} } });
+  await assert.rejects(() => svc.addBill({ ward: 'A', image: 'data:image/jpeg;base64,' + 'A'.repeat(400) }), err => err.status === 503 && /Type the medicines/.test(err.message));
+});

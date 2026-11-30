@@ -13,6 +13,7 @@ let filter = 'top';
 let follow = true;
 let playing = false, busy = false;
 let photoData = null;
+let sampleFor = null;
 const adviceCache = new Map();
 let health = { ocr: false, ai: false, notify: false };
 
@@ -393,6 +394,7 @@ function setPhoto(dataUrl) {
 $('photo').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0];
   if (!f) { setPhoto(null); return; }
+  sampleFor = null;
   try { setPhoto(await downscale(f)); $('text').value = ''; } catch (err) { setPhoto(null); toast(err.message); }
 });
 
@@ -400,6 +402,7 @@ const WARD_SAMPLE = { 'M/E': 'gastro', 'K/E': 'dengue', 'P/N': 'lepto' };
 $('sample').addEventListener('click', () => {
   const w = $('ward').value, syn = WARD_SAMPLE[w] || 'fever';
   if (apiModule.mode === 'online' && health.ocr) {
+    sampleFor = syn;
     setPhoto(drawSampleBill(syn, w).toDataURL('image/jpeg', 0.9));
     $('photo').value = ''; $('text').value = '';
     toast('Sample bill photo added. Press Analyse and report.');
@@ -418,7 +421,14 @@ $('billForm').addEventListener('submit', async e => {
   btn.disabled = true; btn.textContent = photoData ? 'Reading the bill…' : 'Analysing…';
   try {
     const body = { ward: $('ward').value, ...(photoData ? { image: photoData } : { text }) };
-    const r = await api('POST', '/api/bills', { body });
+    let r, fellBack = false;
+    try {
+      r = await api('POST', '/api/bills', { body });
+    } catch (err) {
+      if (!(sampleFor && photoData && /unavailable right now/.test(err.message))) throw err;
+      r = await api('POST', '/api/bills', { body: { ward: $('ward').value, text: sampleText(sampleFor) } });
+      fellBack = true;
+    }
     const list = el('ul', {}, r.items.length
       ? r.items.map(i => el('li', {}, el('span', { text: `${i.line} → ${i.generic}` }), el('span', { class: 'gtag', text: i.syndrome ? synShort(i.syndrome) : 'Not tracked' })))
       : [el('li', {}, el('span', { text: 'No known medicines found on this bill.' }))]);
@@ -427,6 +437,8 @@ $('billForm').addEventListener('submit', async e => {
       list,
       el('p', { class: 'note', text: `${r.linesRead} lines read from the ${r.source === 'photo' ? 'photo with Amazon Textract' : 'typed list'}${r.aiUsed ? ', unknown names checked by Claude on Amazon Bedrock' : ''}. ${r.ignoredLines} non-medicine lines ignored. Day: ${fmtIso(r.date)}.` })
     ));
+    if (fellBack) toast('Photo reading is unavailable right now, so the sample bill\u2019s typed list was used.');
+    sampleFor = null;
     setPhoto(null); $('photo').value = ''; $('text').value = '';
     applyState(await api('GET', '/api/state'));
   } catch (err) {

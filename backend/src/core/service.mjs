@@ -116,7 +116,13 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     if (image) {
       if (!ocr) throw new HttpError(501, 'Photo scanning needs the AWS backend. Type the medicines instead.');
       if (typeof image !== 'string' || image.length > 7_000_000) throw new HttpError(413, 'Photo is too large. Try a smaller photo.');
-      lines = await ocr(image);
+      try {
+        lines = await ocr(image);
+      } catch (err) {
+        if (err && err.status) throw err;
+        log.error('OCR failed', err);
+        throw new HttpError(503, 'Photo reading is unavailable right now. Type the medicines instead.');
+      }
       source = 'photo';
     } else if (typeof text === 'string' && text.trim()) {
       lines = text.split(/\r?\n|,|;/);
