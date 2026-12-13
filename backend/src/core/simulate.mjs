@@ -1,5 +1,5 @@
 import { WARDS } from './wards.mjs';
-import { SYNDROME_IDS } from './medicines.mjs';
+import { SYNDROME_IDS, RX_SHARE } from './medicines.mjs';
 
 export const SEASON = { days: 60, startDate: '2026-06-10', seed: 7, firstPlayableDay: 16 };
 
@@ -117,7 +117,14 @@ export function generateSeason(opts = {}) {
           c[s] += n; total += n;
         }
       }
-      items.push({ ward: w.id, day, total, c });
+      const rxr = mulberry32(hash(`rx|${seed}|${w.id}|${day}`));
+      const r = {};
+      for (const s of SYNDROME_IDS) {
+        let k = 0;
+        for (let i = 0; i < c[s]; i++) if (rxr() < RX_SHARE[s]) k++;
+        r[s] = k;
+      }
+      items.push({ ward: w.id, day, total, c, r });
     }
   }
   return items;

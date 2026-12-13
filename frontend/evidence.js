@@ -113,10 +113,25 @@ function render(E) {
         const v1 = c.id === 'clean' ? E.benchmark.find(r => r.method === 'radar' && r.gates && !r.legacy) : E.stress.find(s => s.id === c.id).rows.find(r => r.method === 'radar' && r.retuned)?.retuned;
         return { cells: [c.label.split(':')[0], frac(c.shipped), c.shipped.faPerSeason, c.h, frac(c.calibrated), c.calibrated.faPerSeason, v1 ? frac(v1) : 'n/a'] };
       }))),
+    el('div', { class: 'card ev-wide' },
+      el('h3', { text: 'Staged alerts: early signal, then confirmation' }),
+      el('p', { class: 'muted ev-sub', text: 'An alert starts as an early signal. It becomes confirmed when prescription-only medicines for the same symptom group rise too, or when hospital reports flag it. The prescription channel here is derived by us from each group\u2019s dictionary entries, not measured sales. Dengue and general fever have no prescription-only items.' }),
+      table(['', 'True outbreak alerts', 'False alarms'], [
+        { cells: [`Alerts in ${E.staging.seasons} held-out seasons`, E.staging.trueEvents, E.staging.falseEvents] },
+        { cells: ['Confirmed by prescription sales', `${E.staging.trueRx} (${pct(E.staging.trueRx / E.staging.trueEvents)})`, `${E.staging.falseRx} (${pct(E.staging.falseRx / E.staging.falseEvents)})`] },
+        { cells: ['Confirmed by simulated hospital series', E.staging.trueHospital, E.staging.falseHospital] }
+      ]),
+      el('p', { class: 'muted ev-sub', text: `Prescription confirmation arrives ${E.staging.meanRxLagDays} days after the radar alert on average. The simulated hospital series only reflects planted outbreaks, so it cannot confirm a false alarm by construction. Treat this as a trade-off, not proof.` })),
+    el('div', { class: 'card ev-wide' },
+      el('h3', { text: 'Why chemist data, and why now' }),
+      el('ul', { class: 'ev-limits' },
+        el('li', {}, 'A systematic review of drug-sales surveillance found four studies in which over-the-counter sales rose before clinical data (', el('a', { href: 'https://doi.org/10.1186/s12879-014-0604-2', rel: 'noopener', text: 'Pivette et al., BMC Infectious Diseases, 2014' }), ').'),
+        el('li', {}, 'In India, dengue case reporting runs from weekly to monthly depending on the programme (', el('a', { href: 'https://doi.org/10.3390/ijerph16040661', rel: 'noopener', text: 'Pilot, Nittas and Murthy, IJERPH, 2019' }), ').'),
+        el('li', {}, 'In one western Indian state studied, only 13% of sanctioned district public health laboratories were functional (', el('a', { href: 'https://doi.org/10.3389/fpubh.2026.1809584', rel: 'noopener', text: 'Sanap et al., Frontiers in Public Health, 2026' }), ').'))),
     el('div', { class: 'ev-grid' },
       el('div', { class: 'card' },
         el('h3', { text: 'The lead time depends on an assumption' }),
-        el('p', { class: 'muted ev-sub', text: 'The simulator makes hospital reports lag the chemist signal by a fixed number of days. The detection delay does not change, but the lead over hospitals moves with that assumption. The literature reports 2 to 14 days of lead for pharmacy data.' }),
+        el('p', { class: 'muted ev-sub', text: 'The simulator makes hospital reports lag the chemist signal by a fixed number of days. The detection delay does not change, but the lead over hospitals moves with that assumption. Published studies of drug-sales surveillance report sales rising before clinical data, but we have not matched their lead times to Mumbai, so we show the sensitivity instead.' }),
         table(['Assumed hospital lag (days)', 'Mean lead (days)', 'Minimum lead', 'Outbreaks hospitals never flagged'], E.leadSensitivity.map(l => ({ cells: [l.hospitalDelay, l.meanLead, l.minLead, `${l.hospitalMissed} of ${l.trials}`] })))),
       el('div', { class: 'card' },
         el('h3', { text: 'What this evidence does not show' }),

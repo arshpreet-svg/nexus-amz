@@ -36,6 +36,11 @@ const TABLE = [
   ['Amoxicillin + clavulanate', 'respiratory', 'amoxicillin', 'augmentin', 'moxikind', 'clavam', 'mox']
 ];
 
+export const RX_SHARE = Object.fromEntries(SYNDROME_IDS.map(id => {
+  const rows = TABLE.filter(r => r[1] === id);
+  return [id, rows.length ? +(rows.filter(r => RX_ONLY.has(r[0])).length / rows.length).toFixed(3) : 0];
+}));
+
 export function normalize(s) {
   return String(s || '')
     .toLowerCase()

@@ -201,3 +201,56 @@ test('demo key check: open when unset, exact match when set, case of header name
     if (before === undefined) delete process.env.DEMO_KEY; else process.env.DEMO_KEY = before;
   }
 });
+
+test('bills without a valid chemist code are stored but held apart and never counted', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { route } = await import('../src/core/router.mjs');
+  const { chemistTrusted } = await import('../src/handlers/api.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  const before = (await svc.state()).stats.billsAnalysed;
+  const held = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral' }, { chemistTrusted: false });
+  assert.equal(held.status, 200);
+  assert.equal(held.body.held, true);
+  const mid = await svc.state();
+  assert.equal(mid.stats.billsAnalysed, before);
+  assert.equal(mid.recentBills[0].held, true);
+  const ok = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral\nORS' }, { chemistTrusted: true });
+  assert.equal(ok.body.held, false);
+  assert.equal((await svc.state()).stats.billsAnalysed, before + 1);
+  const prev = process.env.CHEMIST_CODES;
+  try {
+    delete process.env.CHEMIST_CODES;
+    assert.equal(chemistTrusted({}), true);
+    process.env.CHEMIST_CODES = 'abc123, xyz789';
+    assert.equal(chemistTrusted({}), false);
+    assert.equal(chemistTrusted({ 'x-chemist-code': 'xyz789' }), true);
+    assert.equal(chemistTrusted({ 'x-chemist-code': 'xyz78' }), false);
+  } finally {
+    if (prev === undefined) delete process.env.CHEMIST_CODES; else process.env.CHEMIST_CODES = prev;
+  }
+});
+
+test('prescription channel: derived without changing counts, and confirms only groups with prescription-only items', async () => {
+  const { generateSeason } = await import('../src/core/simulate.mjs');
+  const { RX_SHARE } = await import('../src/core/medicines.mjs');
+  const items = generateSeason({ seed: 7 });
+  let sawRx = false;
+  for (const it of items) for (const [s, n] of Object.entries(it.c)) {
+    assert.ok(it.r[s] >= 0 && it.r[s] <= n);
+    if (RX_SHARE[s] === 0) assert.equal(it.r[s], 0);
+    if (RX_SHARE[s] === 1) assert.equal(it.r[s], n);
+    if (it.r[s] > 0) sawRx = true;
+  }
+  assert.ok(sawRx);
+  assert.equal(RX_SHARE.dengue, 0);
+  assert.equal(RX_SHARE.lepto, 1);
+  const { analyze } = await import('../src/core/detect.mjs');
+  const { hospitalCases, SEASON } = await import('../src/core/simulate.mjs');
+  const R = analyze(items, SEASON.days - 1, hospitalCases);
+  for (const e of R.events) {
+    assert.ok(['prescriptions', 'hospital', null].includes(e.confirmedBy));
+    assert.equal(e.stage === 'confirmed', e.confirmedBy !== null);
+    if (RX_SHARE[e.syndrome] === 0) assert.equal(e.rxOnset, null);
+  }
+});

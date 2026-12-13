@@ -42,13 +42,14 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
 
   const toItem = it => {
     const item = { pk: 'DAY', sk: `${pad(it.day)}#${it.ward}`, ward: it.ward, day: it.day, total: it.total || 0 };
-    for (const s of SYNDROME_IDS) item['c_' + s] = (it.c && it.c[s]) || 0;
+    for (const s of SYNDROME_IDS) { item['c_' + s] = (it.c && it.c[s]) || 0; item['r_' + s] = (it.r && it.r[s]) || 0; }
     return item;
   };
   const fromItem = item => {
     const c = {};
-    for (const s of SYNDROME_IDS) c[s] = Number(item['c_' + s] || 0);
-    return { ward: item.ward, day: Number(item.day), total: Number(item.total || 0), c };
+    const r = {};
+    for (const s of SYNDROME_IDS) { c[s] = Number(item['c_' + s] || 0); r[s] = Number(item['r_' + s] || 0); }
+    return { ward: item.ward, day: Number(item.day), total: Number(item.total || 0), c, r };
   };
 
   return {
@@ -65,11 +66,12 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     async getDays() {
       return (await queryAll('DAY')).map(fromItem);
     },
-    async incrementDay(ward, day, syndromes) {
+    async incrementDay(ward, day, syndromes, rxSyndromes = []) {
       const names = { '#t': 'total', '#w': 'ward', '#d': 'day' };
       const values = { ':one': 1, ':w': ward, ':d': day };
       const adds = ['#t :one'];
       syndromes.forEach((s, i) => { names['#s' + i] = 'c_' + s; adds.push(`#s${i} :one`); });
+      rxSyndromes.forEach((s, i) => { names['#x' + i] = 'r_' + s; adds.push(`#x${i} :one`); });
       await client.send(new UpdateCommand({
         TableName: T, Key: { pk: 'DAY', sk: `${pad(day)}#${ward}` },
         UpdateExpression: `SET #w = :w, #d = :d ADD ${adds.join(', ')}`,

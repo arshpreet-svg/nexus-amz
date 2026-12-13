@@ -14,6 +14,7 @@ function demoKey() {
   } catch { return ''; }
 }
 const KEY = demoKey();
+function chemistCode() { try { return sessionStorage.getItem('aushadhChemist') || ''; } catch { return ''; } }
 
 async function health() {
   const ctrl = new AbortController();
@@ -52,7 +53,7 @@ export async function api(method, path, { query, body } = {}) {
   try {
     r = await fetch(BASE + path + qs, {
       method, cache: 'no-store',
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(KEY ? { 'x-demo-key': KEY } : {}) },
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(KEY ? { 'x-demo-key': KEY } : {}), ...(chemistCode() ? { 'x-chemist-code': chemistCode() } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
   } catch {

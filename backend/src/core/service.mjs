@@ -101,12 +101,12 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       for (const stage of due) {
         const adv = await advice(e.ward, e.syndrome, day, R);
         const w = wardById(e.ward), s = syndromeById(e.syndrome);
-        const tag = stage === 'signal' ? 'Early signal' : 'Confirmed by hospital reports';
+        const tag = stage === 'signal' ? 'Early signal' : e.confirmedBy === 'prescriptions' ? 'Confirmed by prescription sales' : 'Confirmed by hospital reports';
         const subject = `Aushadh Radar: ${tag}, ${s.short} in ward ${e.ward} (${w.name})`;
-        const lead = stage === 'confirmed' && e.lead != null ? `\nThe chemist signal came ${e.lead} days before hospital reports flagged it.` : '';
+        const lead = stage === 'confirmed' && e.confirmedBy === 'hospital' && e.lead != null ? `\nThe chemist signal came ${e.lead} days before hospital reports flagged it.` : '';
         const intro = stage === 'signal'
           ? 'This is an early signal from chemist sales. It is not yet visible in hospital reports. Prepare and verify.\n\n'
-          : 'Hospital reports now show the same rise. Treat this as confirmed.' + lead + '\n\n';
+          : (e.confirmedBy === 'prescriptions' ? 'Prescription-only medicines for the same symptom group are rising too. Treat this as confirmed.' : 'Hospital reports now show the same rise. Treat this as confirmed.') + lead + '\n\n';
         const message = `${intro}${adv.text}\n\nOpen the dashboard to see the ward's trend.\nSignal date: ${dayToDate(day)}.`;
         if (notify) {
           try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
@@ -135,7 +135,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { notified, state: await state(meta.currentDay) };
   }
 
-  async function addBill({ ward, text, image }) {
+  async function addBill({ ward, text, image }, { trusted = true } = {}) {
     if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
     let lines = [], source = 'typed';
     if (image) {
@@ -174,14 +174,14 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const meta = await getMeta();
     const fingerprint = fnv(`${meta.runId}|${ward}|${Math.floor(Date.now() / DEDUPE_MS)}|${lines.map(l => l.toLowerCase().replace(/\s+/g, ' ')).sort().join('|')}`);
     if (store.claimFlag && !(await store.claimFlag(`bill|${fingerprint}`))) throw new HttpError(409, 'This bill was just submitted. Duplicates within 10 seconds are ignored.');
-    await store.incrementDay(ward, meta.currentDay, syndromes);
+    if (trusted) await store.incrementDay(ward, meta.currentDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome));
     await store.putBill({
       at: new Date().toISOString(), ward, day: meta.currentDay, source,
-      medicines: items.map(i => i.generic), syndromes
+      medicines: items.map(i => i.generic), syndromes, ...(trusted ? {} : { held: true })
     });
     return {
       ward, day: meta.currentDay, date: dayToDate(meta.currentDay), source, aiUsed,
-      linesRead: lines.length, items, syndromes,
+      linesRead: lines.length, items, syndromes, held: !trusted,
       ignoredLines: lines.length - items.length
     };
   }

@@ -32,7 +32,7 @@ export const handler = async event => {
       return respond(400, { error: 'Request body must be JSON' });
     }
   }
-  const res = await route(getService(), method, path, event.queryStringParameters || {}, body, { simAllowed: simAllowed(event.headers) });
+  const res = await route(getService(), method, path, event.queryStringParameters || {}, body, { simAllowed: simAllowed(event.headers), chemistTrusted: chemistTrusted(event.headers) });
   return respond(res.status, res.body);
 };
 
@@ -50,4 +50,16 @@ export function simAllowed(headers = {}) {
   const given = String(headers['x-demo-key'] || '');
   const a = Buffer.from(given), b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function chemistTrusted(headers = {}) {
+  const codes = (process.env.CHEMIST_CODES || '').split(',').map(c => c.trim()).filter(Boolean);
+  if (!codes.length) return true;
+  const given = Buffer.from(String(headers['x-chemist-code'] || ''));
+  let ok = false;
+  for (const c of codes) {
+    const b = Buffer.from(c);
+    if (b.length === given.length && timingSafeEqual(b, given)) ok = true;
+  }
+  return ok;
 }

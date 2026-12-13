@@ -17,7 +17,7 @@ fi
 aws cloudformation package --region "$REGION" --template-file infra/template.yaml --s3-bucket "$ARTIFACTS" --output-template-file infra/packaged.yaml
 aws cloudformation deploy --region "$REGION" --stack-name "$STACK" --template-file infra/packaged.yaml \
   --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --no-fail-on-empty-changeset \
-  --parameter-overrides "AlertEmail=$ALERT_EMAIL" "DemoKey=${DEMO_KEY:-}"
+  --parameter-overrides "AlertEmail=$ALERT_EMAIL" "DemoKey=${DEMO_KEY:-}" "ChemistCodes=${CHEMIST_CODES:-}"
 out() { aws cloudformation describe-stacks --region "$REGION" --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
 BUCKET=$(out SiteBucketName); URL=$(out SiteUrl)
 printf "window.AUSHADH_API_BASE = '';\n" > frontend/config.js

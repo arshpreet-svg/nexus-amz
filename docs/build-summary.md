@@ -38,10 +38,15 @@ Evaluated on 45 held-out simulated seasons (`node scripts/validate.mjs`, full ta
 
 ## Staged alerts and privacy
 
-- Every event has a stage. **Early signal** means the chemist data flags it and hospital reports have not. **Confirmed** means the hospital series now flags it too. Ward officers get one SNS message per stage per event, and a jump straight to a confirmed event sends only the confirmed message.
-- Prescription-only medicines (antimalarials, doxycycline, antibiotics) carry an `rx` flag in the dictionary so a later release can use them as a stronger confirming signal. The current stage uses hospital reports only.
+- Every event has a stage. **Early signal** means the chemist data flags it and nothing else does yet. **Confirmed** means prescription-only medicines for the same symptom group are also rising, or the hospital series now flags it. Ward officers get one SNS message per stage per event, and a jump straight to a confirmed event sends only the confirmed message.
+- Prescription-only medicines (antimalarials, doxycycline, antibiotics) carry an `rx` flag in the dictionary. Bills store a separate prescription count per symptom group, and the same CUSUM detector runs on it. In the simulator that channel is derived by thinning each group's count by its dictionary share of prescription-only items, which is our assumption. Dengue and general fever have none, so only hospital reports confirm them. On 45 held-out seasons it confirmed 59% of true alerts and 22% of false alarms (`docs/evaluation.md`).
+- Chemist codes: set `CHEMIST_CODES` (comma-separated) at deploy time. Bills without a valid `x-chemist-code` header are stored as held and are never counted by the detector. With no codes set, every bill is trusted.
 - The API hides any daily ward and symptom count under 5 (`privacy.minCell`). The dashboard draws gaps for those days and hides the normal-range band where its inputs are hidden. The detector itself uses the true counts. About a third of cells fall under 5 in the simulated season, mostly in low-volume groups.
 - Identical bills from one ward within 10 seconds are rejected, and API Gateway throttles to 15 requests per second (burst 30).
+
+## Privacy
+
+The system keeps only ward, day and medicine-group counts, and never names, phone numbers, addresses or bill photos. India's Digital Personal Data Protection Rules were notified in November 2025 and phase in over roughly 12 to 18 months. Our reading is that aggregate counts with no personal data fall outside what they regulate, but this is the team's reading and not legal advice, and it should be checked before any real pilot.
 
 ## Reliability and quality
 

@@ -3,6 +3,7 @@ param(
   [string]$StackName = "aushadh-radar",
   [string]$AlertEmail = "",
   [string]$DemoKey = "",
+  [string]$ChemistCodes = "",
   [string]$AiEnabled = "true"
 )
 $ErrorActionPreference = "Stop"
@@ -45,7 +46,7 @@ Step "Packaging and deploying the stack"
 aws cloudformation package --region $Region --template-file infra/template.yaml --s3-bucket $artifacts --output-template-file infra/packaged.yaml; Check "Package"
 aws cloudformation deploy --region $Region --stack-name $StackName --template-file infra/packaged.yaml `
   --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --no-fail-on-empty-changeset `
-  --parameter-overrides "AlertEmail=$AlertEmail" "AiEnabled=$AiEnabled" "DemoKey=$DemoKey"; Check "Deploy"
+  --parameter-overrides "AlertEmail=$AlertEmail" "AiEnabled=$AiEnabled" "DemoKey=$DemoKey" "ChemistCodes=$ChemistCodes"; Check "Deploy"
 
 $outputs = aws cloudformation describe-stacks --region $Region --stack-name $StackName --query "Stacks[0].Outputs" --output json | ConvertFrom-Json
 function Out($key) { ($outputs | Where-Object { $_.OutputKey -eq $key }).OutputValue }

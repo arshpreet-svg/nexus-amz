@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { METHODS, methodById } from '../backend/src/eval/methods.mjs';
 import * as H from '../backend/src/eval/harness.mjs';
 import { SCENARIOS, DELAYS } from '../backend/src/eval/scenarios.mjs';
-import { HOSPITAL_DELAY, OUTBREAKS } from '../backend/src/core/simulate.mjs';
-import { T, CUSUM_H, calibrateThreshold } from '../backend/src/core/detect.mjs';
+import { HOSPITAL_DELAY, OUTBREAKS, SEASON, generateSeason, hospitalCases } from '../backend/src/core/simulate.mjs';
+import { T, CUSUM_H, calibrateThreshold, analyze } from '../backend/src/core/detect.mjs';
+import { RX_SHARE } from '../backend/src/core/medicines.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const quick = process.argv.includes('--quick');
@@ -84,6 +85,28 @@ try {
   if (execSync('git status --porcelain -- backend scripts frontend/core', { cwd: root }).toString().trim()) commit += ' plus uncommitted changes';
 } catch {}
 
+const staging = (() => {
+  const acc = { trueEvents: 0, trueRx: 0, trueHospital: 0, trueConfirmed: 0, falseEvents: 0, falseRx: 0, falseHospital: 0, falseConfirmed: 0, lags: [], leads: [] };
+  for (const seed of testSeeds) {
+    const R = analyze(generateSeason({ seed }), SEASON.days - 1, (w, sy, d) => hospitalCases(w, sy, d, { seed }));
+    for (const e of R.events) {
+      const real = OUTBREAKS.some(o => o.ward === e.ward && (o.syndrome === e.syndrome || o.also[e.syndrome]));
+      const k = real ? 'true' : 'false';
+      acc[k + 'Events']++;
+      if (e.rxOnset != null) { acc[k + 'Rx']++; if (real) acc.lags.push(e.rxLag); }
+      if (e.official != null) { acc[k + 'Hospital']++; if (real) acc.leads.push(e.lead); }
+      if (e.stage === 'confirmed') acc[k + 'Confirmed']++;
+    }
+  }
+  const mean = a => (a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : null);
+  return {
+    seasons: testSeeds.length, rxShare: RX_SHARE,
+    trueEvents: acc.trueEvents, trueRx: acc.trueRx, trueHospital: acc.trueHospital, trueConfirmed: acc.trueConfirmed,
+    falseEvents: acc.falseEvents, falseRx: acc.falseRx, falseHospital: acc.falseHospital, falseConfirmed: acc.falseConfirmed,
+    meanRxLagDays: mean(acc.lags), meanHospitalLeadDays: mean(acc.leads)
+  };
+})();
+
 const evidence = {
   meta: {
     generatedAt: new Date().toISOString().slice(0, 10), commit, quick,
@@ -101,7 +124,7 @@ const evidence = {
     }
   },
   scenarios: SCENARIOS.map(s => ({ id: s.id, label: s.label, noise: s.noise })),
-  benchmark, stress, calibration, curves, leadSensitivity
+  benchmark, stress, calibration, curves, leadSensitivity, staging
 };
 
 await writeFile(join(root, 'frontend', 'evidence.json'), JSON.stringify(evidence));
@@ -114,6 +137,7 @@ for (const sc of stress) {
 }
 md += `\n## Label-free threshold calibration\n\nThe threshold h is calibrated on 10 outbreak-free history seasons of the same noise (seeds 201 to 210) so that history yields at most ${BUDGET} false alert per season. No outbreak labels are used.\n\n| Noise | Calibrated h | History alerts per season | Detected (calibrated) | False alarms (calibrated) | Detected (h = ${CUSUM_H}) | False alarms (h = ${CUSUM_H}) | Oracle h | Detected (oracle) | False alarms (oracle) |\n|---|---|---|---|---|---|---|---|---|---|\n${calibration.map(c => `| ${c.label} | ${c.h} | ${c.historyFalseAlerts} | ${c.calibrated.found}/${c.calibrated.trials} | ${c.calibrated.faPerSeason} | ${c.shipped.found}/${c.shipped.trials} | ${c.shipped.faPerSeason} | ${c.oracleTheta} | ${c.oracle.found}/${c.oracle.trials} | ${c.oracle.faPerSeason} |`).join('\n')}\n`;
 md += `\n## Sensitivity to the assumed hospital delay\n\n| Hospital delay (days) | Radar mean delay from start | Hospital mean delay from start | Mean lead | Minimum lead | Outbreaks hospitals never flagged |\n|---|---|---|---|---|---|\n${leadSensitivity.map(l => `| ${l.hospitalDelay} | ${l.meanDelay} | ${l.hospitalMeanDelay} | ${l.meanLead} | ${l.minLead} | ${l.hospitalMissed} |`).join('\n')}\n`;
+md += `\n## Staged alerts: prescription confirmation\n\nThe simulator derives a prescription channel by thinning each symptom group's count by the share of prescription-only items among that group's dictionary entries (${Object.entries(RX_SHARE).map(([k, v]) => `${k} ${v}`).join(', ')}). This share is our modelling assumption, not measured sales. Dengue and general fever have no prescription-only items, so they can only be confirmed by hospital reports. An alert counts as prescription-confirmed when the same CUSUM detector alerts on the prescription channel for that ward and group.\n\n| | True outbreak alerts | False alarms |\n|---|---|---|\n| Alerts in ${staging.seasons} held-out seasons | ${staging.trueEvents} | ${staging.falseEvents} |\n| Confirmed by prescription sales | ${staging.trueRx} (${Math.round(100 * staging.trueRx / staging.trueEvents)}%) | ${staging.falseRx} (${Math.round(100 * staging.falseRx / staging.falseEvents)}%) |\n| Confirmed by simulated hospital series | ${staging.trueHospital} | ${staging.falseHospital} |\n| Confirmed by either | ${staging.trueConfirmed} | ${staging.falseConfirmed} |\n\nMean prescription confirmation lag after the radar alert: ${staging.meanRxLagDays} days. Mean lead over the hospital series: ${staging.meanHospitalLeadDays} days.\n\nRead this as a trade-off only. The simulator's hospital series reflects only the planted outbreaks, so it can never confirm a false alarm by construction; that column is not evidence of hospital accuracy. Whether prescription confirmation filters real false alarms depends on real prescription data, which we do not have.\n`;
 await writeFile(join(root, 'docs', 'evaluation.md'), md);
 log('done');
 

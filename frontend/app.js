@@ -144,7 +144,7 @@ function renderAlerts() {
       onclick: () => { follow = false; sel = { ward: e.ward, syndrome: e.syndrome }; render(); }
     },
       el('span', { class: `pill ${level}`, text: pillText }),
-      el('span', {}, el('b', { text: `${synLabel(e.syndrome)} · ${e.ward} ${w.name}` }), el('small', { text: `${e.stage === 'signal' ? 'Early signal, not yet confirmed' : 'Confirmed by hospital reports'}: radar alert ${fmtIso(e.onsetDate)}. ` }, hosp)),
+      el('span', {}, el('b', { text: `${synLabel(e.syndrome)} · ${e.ward} ${w.name}` }), el('small', { text: `${e.stage === 'signal' ? 'Early signal, not yet confirmed' : e.confirmedBy === 'prescriptions' ? 'Confirmed by prescription sales' : 'Confirmed by hospital reports'}: radar alert ${fmtIso(e.onsetDate)}. ` }, hosp)),
       el('span', { class: 'ratio', text: `×${ratio}` })
     ));
   }
@@ -325,7 +325,7 @@ function renderFeed() {
   }
   for (const b of S.recentBills) {
     const groups = b.syndromes.length ? b.syndromes.map(synShort).join(', ') : 'no tracked group';
-    box.append(el('div', {}, el('span', { text: `Ward ${b.ward} · ${b.medicines.length} medicine${b.medicines.length === 1 ? '' : 's'} · ${b.source}` }), el('span', { class: 'gtag', text: groups })));
+    box.append(el('div', {}, el('span', { text: `${b.held ? 'Held · ' : ''}Ward ${b.ward} · ${b.medicines.length} medicine${b.medicines.length === 1 ? '' : 's'} · ${b.source}` }), el('span', { class: 'gtag', text: groups })));
   }
 }
 
@@ -420,6 +420,9 @@ $('sample').addEventListener('click', () => {
   }
 });
 
+$('chemistCode').value = (() => { try { return sessionStorage.getItem('aushadhChemist') || ''; } catch { return ''; } })();
+$('chemistCode').addEventListener('input', e => { try { sessionStorage.setItem('aushadhChemist', e.target.value.trim()); } catch {} });
+
 $('billForm').addEventListener('submit', async e => {
   e.preventDefault();
   const out = $('billResult');
@@ -441,7 +444,7 @@ $('billForm').addEventListener('submit', async e => {
       ? r.items.map(i => el('li', {}, el('span', { text: `${i.line} → ${i.generic}` }), el('span', { class: 'gtag', text: i.syndrome ? synShort(i.syndrome) : 'Not tracked' })))
       : [el('li', {}, el('span', { text: 'No known medicines found on this bill.' }))]);
     out.replaceChildren(el('div', { class: 'result' },
-      el('b', { text: r.syndromes.length ? `Counted for ward ${r.ward}: ${r.syndromes.map(synLabel).join(', ')}` : `Counted for ward ${r.ward} (no tracked symptom group)` }),
+      el('b', { text: r.held ? `Received for ward ${r.ward}. Held for verification: it is not counted until the chemist code is checked.` : r.syndromes.length ? `Counted for ward ${r.ward}: ${r.syndromes.map(synLabel).join(', ')}` : `Counted for ward ${r.ward} (no tracked symptom group)` }),
       list,
       el('p', { class: 'note', text: `${r.linesRead} lines read from the ${r.source === 'photo' ? 'photo with Amazon Textract' : 'typed list'}${r.aiUsed ? ', unknown names checked by Claude on Amazon Bedrock' : ''}. ${r.ignoredLines} non-medicine lines ignored. Day: ${fmtIso(r.date)}.` })
     ));

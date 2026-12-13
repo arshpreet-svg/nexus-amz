@@ -1,6 +1,6 @@
 # Evaluation report
 
-Generated 2026-12-13 at commit c541882 plus uncommitted changes. Tuning seeds 1 to 15, development seeds 16 to 45 (used while designing the detector), selection seeds 101 to 145 (used once to choose the detector family), final test seeds 301 to 345. False-alarm budget 1 per season. All results are from the simulator in backend/src/core/simulate.mjs. Re-run with `node scripts/evidence.mjs`.
+Generated 2026-12-13 at commit 8fd9512 plus uncommitted changes. Tuning seeds 1 to 15, development seeds 16 to 45 (used while designing the detector), selection seeds 101 to 145 (used once to choose the detector family), final test seeds 301 to 345. False-alarm budget 1 per season. All results are from the simulator in backend/src/core/simulate.mjs. Re-run with `node scripts/evidence.mjs`.
 
 ## Benchmark on the shipped (Poisson) noise
 
@@ -240,3 +240,18 @@ The threshold h is calibrated on 10 outbreak-free history seasons of the same no
 | 5 | 5.8 | 11.1 | 5.3 | 1 | 9 |
 | 7 | 5.8 | 13.1 | 7.3 | 2 | 7 |
 | 10 | 5.8 | 16.3 | 10.5 | 5 | 3 |
+
+## Staged alerts: prescription confirmation
+
+The simulator derives a prescription channel by thinning each symptom group's count by the share of prescription-only items among that group's dictionary entries (gastro 0.444, dengue 0, lepto 1, malaria 1, fever 0, respiratory 0.333). This share is our modelling assumption, not measured sales. Dengue and general fever have no prescription-only items, so they can only be confirmed by hospital reports. An alert counts as prescription-confirmed when the same CUSUM detector alerts on the prescription channel for that ward and group.
+
+| | True outbreak alerts | False alarms |
+|---|---|---|
+| Alerts in 45 held-out seasons | 151 | 27 |
+| Confirmed by prescription sales | 89 (59%) | 6 (22%) |
+| Confirmed by simulated hospital series | 140 | 0 |
+| Confirmed by either | 145 | 6 |
+
+Mean prescription confirmation lag after the radar alert: 0.5 days. Mean lead over the hospital series: 7.1 days.
+
+Read this as a trade-off only. The simulator's hospital series reflects only the planted outbreaks, so it can never confirm a false alarm by construction; that column is not evidence of hospital accuracy. Whether prescription confirmation filters real false alarms depends on real prescription data, which we do not have.

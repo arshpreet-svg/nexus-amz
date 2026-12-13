@@ -25,6 +25,12 @@ Parameters:
     NoEcho: true
     Description: Optional secret that unlocks the simulation controls on the shared site. Visitors without it get a private in-browser replay. Leave empty to keep the controls open.
 
+  ChemistCodes:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional comma-separated chemist codes. When set, bills without a valid code are stored but held apart and never counted by the detector. Leave empty to trust every bill.
+
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
 
@@ -41,6 +47,7 @@ Globals:
         BEDROCK_MODEL_ID: !Ref BedrockModelId
         AI_ENABLED: !Ref AiEnabled
         DEMO_KEY: !Ref DemoKey
+        CHEMIST_CODES: !Ref ChemistCodes
 
 Resources:
   Table:

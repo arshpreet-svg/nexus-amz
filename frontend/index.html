@@ -95,6 +95,11 @@
           <label for="ward">Pharmacy ward</label>
           <select id="ward" style="width:100%"></select>
         </div>
+        <div>
+          <label for="chemistCode">Chemist code (optional)</label>
+          <input type="text" id="chemistCode" autocomplete="off" style="width:100%" placeholder="Given to registered chemists">
+          <p class="note">Bills without a valid code are kept aside for checking and do not trigger alerts.</p>
+        </div>
         <div class="drop">
           <img id="preview" alt="Bill photo preview" hidden>
           <div style="flex:1;min-width:12em">

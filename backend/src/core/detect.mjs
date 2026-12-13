@@ -1,5 +1,5 @@
 import { WARD_IDS } from './wards.mjs';
-import { SYNDROME_IDS } from './medicines.mjs';
+import { SYNDROME_IDS, RX_SHARE } from './medicines.mjs';
 
 export const LEVELS = ['normal', 'watch', 'alert', 'high'];
 export const WINDOW = 3, BASELINE_DAYS = 14;
@@ -139,18 +139,19 @@ export function calibrateThreshold(matrices, { budget = 1, grid = CUSUM_GRID, mi
 }
 
 export function buildMatrix(items, uptoDay) {
-  const counts = {}, totals = {};
+  const counts = {}, totals = {}, rx = {};
   for (const w of WARD_IDS) {
     totals[w] = new Array(uptoDay + 1).fill(0);
     counts[w] = {};
-    for (const s of SYNDROME_IDS) counts[w][s] = new Array(uptoDay + 1).fill(0);
+    rx[w] = {};
+    for (const s of SYNDROME_IDS) { counts[w][s] = new Array(uptoDay + 1).fill(0); rx[w][s] = new Array(uptoDay + 1).fill(0); }
   }
   for (const it of items) {
     if (it.day > uptoDay || it.day < 0 || !totals[it.ward]) continue;
     totals[it.ward][it.day] += it.total || 0;
-    for (const s of SYNDROME_IDS) counts[it.ward][s][it.day] += (it.c && it.c[s]) || 0;
+    for (const s of SYNDROME_IDS) { counts[it.ward][s][it.day] += (it.c && it.c[s]) || 0; rx[it.ward][s][it.day] += (it.r && it.r[s]) || 0; }
   }
-  return { counts, totals };
+  return { counts, totals, rx };
 }
 
 export function episodes(scores) {
@@ -179,13 +180,19 @@ export function analyze(items, day, hospitalFn, detector = defaultDetector) {
   return analyzeMatrix(buildMatrix(items, day), day, hospitalFn, detector);
 }
 
-export function analyzeMatrix({ counts, totals }, day, hospitalFn, detector = defaultDetector) {
+export function rxAlertDay(scores, from, to) {
+  for (let d = Math.max(from, 0); d <= to && d < scores.length; d++) if (rank(scores[d].level) >= rank('alert')) return d;
+  return null;
+}
+
+export function analyzeMatrix({ counts, totals, rx = null }, day, hospitalFn, detector = defaultDetector) {
   const levels = {}, wardTop = {}, events = [];
   for (const w of WARD_IDS) {
     levels[w] = {};
     let top = { level: 'normal', syndrome: null, z: 0, ratio: 1 };
     for (const s of SYNDROME_IDS) {
       const scores = detector(counts[w][s], totals[w], day);
+      const rxScores = rx && RX_SHARE[s] > 0 ? cusumSeries(rx[w][s], totals[w], day, Math.max(3, Math.ceil(10 * RX_SHARE[s]))) : null;
       const sc = scores[day];
       levels[w][s] = sc;
       if (rank(sc.level) > rank(top.level) || (sc.level === top.level && sc.level !== 'normal' && sc.z > top.z)) top = { ...sc, syndrome: s };
@@ -196,10 +203,13 @@ export function analyzeMatrix({ counts, totals }, day, hospitalFn, detector = de
           for (let d = 0; d <= day; d++) hospital.push(hospitalFn(w, s, d));
           official = officialDay(hospital, ep.onset - 3, day);
         }
+        const rxOnset = rxScores ? rxAlertDay(rxScores, ep.onset - 3, day) : null;
+        const confirmedBy = rxOnset != null ? 'prescriptions' : official != null ? 'hospital' : null;
         events.push({
           ward: w, syndrome: s, onset: ep.onset, last: ep.last, peakRatio: ep.peakRatio, peakLevel: ep.peakLevel,
           active: day - ep.last < 3, levelNow: sc.level, official, lead: official == null ? null : official - ep.onset,
-          stage: official == null ? 'signal' : 'confirmed'
+          rxOnset, rxLag: rxOnset == null ? null : rxOnset - ep.onset,
+          stage: confirmedBy ? 'confirmed' : 'signal', confirmedBy
         });
       }
     }

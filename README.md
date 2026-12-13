@@ -71,7 +71,7 @@ The detector is plain, explainable statistics: a health officer can see exactly 
 ```bash
 cd backend
 npm install
-npm test             # 30 tests: dictionary, detector, evaluation harness, alerts, storage, fallbacks
+npm test             # 32 tests: dictionary, detector, evaluation harness, alerts, storage, fallbacks
 node ../scripts/evidence.mjs   # regenerate frontend/evidence.json and docs/evaluation.md (about 90 s)
 npm run local        # http://localhost:8080
 ```
@@ -89,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Region ap-south-1 -
 ./scripts/deploy.sh ap-south-1 you@example.com
 ```
 
-To keep strangers from restarting a shared demo, set a key: `DEMO_KEY=choose-a-long-random-value ./scripts/deploy.sh ap-south-1 you@example.com` (PowerShell: `-DemoKey`). Open the site once as `https://<your-url>/#key=choose-a-long-random-value`. Only that browser can drive the simulation on AWS. Everyone else gets a private in-browser replay, so nobody can disturb your demo. Without a key the controls stay open. A staging copy: `./scripts/deploy.sh ap-south-1 "" aushadh-radar-staging`.
+To keep strangers from restarting a shared demo, set a key: `DEMO_KEY=choose-a-long-random-value ./scripts/deploy.sh ap-south-1 you@example.com` (PowerShell: `-DemoKey`). Open the site once as `https://<your-url>/#key=choose-a-long-random-value`. Only that browser can drive the simulation on AWS. Everyone else gets a private in-browser replay, so nobody can disturb your demo. Without a key the controls stay open. Registered-chemist codes work the same way: `CHEMIST_CODES=code1,code2` at deploy time, and bills without a valid code are held aside and never trigger alerts. A staging copy: `./scripts/deploy.sh ap-south-1 "" aushadh-radar-staging`.
 
 The script runs the tests, deploys the CloudFormation stack and uploads the website. Then it prints the live HTTPS link. To use Claude, turn on access to the Claude model in the Amazon Bedrock console (Model access). Without it, the app still works with the dictionary and standard advisories. Everything fits the AWS Free Tier and new-account credits.
 

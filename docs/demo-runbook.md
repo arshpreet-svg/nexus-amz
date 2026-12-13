@@ -18,7 +18,7 @@
 | 0:00 | "Before a dengue or cholera patient reaches a hospital, someone in that ward has already bought ORS, papaya tablets or doxycycline." | Map of Mumbai wards, all calm |
 | 0:20 | "Chemists photograph a bill. Textract reads it, Claude classifies unknown brands, DynamoDB counts by ward and day. No patient data, no bill images kept." | Chemist portal: sample bill, then submit. Point to the symptom groups found |
 | 0:55 | "Every ward and symptom group is checked daily. Small excesses add up, and the group must also rise as a share of all bills, so a new chemist joining does not look like an outbreak." | Press Play season. Stop when the Govandi gastro alert appears |
-| 1:30 | "This is an early signal. SNS sends the ward team an advisory now. Seven days later hospital reports show the same rise, and the alert becomes confirmed." | Chart: red line, hospital line, "days earlier" bar. The alert row changes to Confirmed |
+| 1:30 | "This is an early signal. SNS sends the ward team an advisory now. Prescription-only medicines or, a week later, hospital reports show the same rise, and the alert becomes confirmed." | Chart: red line, hospital line, "days earlier" bar. The alert row changes to Confirmed |
 | 2:10 | "We tested this on 45 simulated seasons we never tuned on. It flagged 135 of 135 outbreaks with 0.6 false alarms per season. With heavy noise, the old detector found 100 and this one 133. All simulated. A real pilot is the next step." | Scroll to the Evidence section: benchmark table and the heavy-noise curve |
 | 2:40 | "Ward officers get this on their phone, in their language, a week earlier." | Back to the map |
 
@@ -32,7 +32,7 @@ Do not say "7.5 days" or "90 of 90". Those were the old numbers. Say "about a we
 - **Noise on real data?** The threshold calibrates from outbreak-free history without labels. Under heavy noise it keeps false alarms near one per season. Under severe noise it still finds about 89%.
 - **Privacy?** No names or phone numbers. Photos are not stored. The API hides daily counts under 5.
 - **Cost?** Pay-per-request DynamoDB, Lambda and API Gateway. Idle cost is close to zero.
-- **How would the lead time hold up?** It is mostly the hospital delay we assume. The literature reports 2 to 14 days of lead for pharmacy data. We show the sensitivity from 3 to 10 days.
+- **How would the lead time hold up?** It is mostly the hospital delay we assume. Published reviews find drug sales rising before clinical data (Pivette et al., 2014) but we have not matched their lead times to Mumbai, so we show the sensitivity from 3 to 10 days.
 
 ## If something fails
 
