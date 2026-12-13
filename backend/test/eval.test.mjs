@@ -1,0 +1,203 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateSeason, hospitalCases, SEASON, NOISE_OFF, intensity, OUTBREAKS } from '../src/core/simulate.mjs';
+import { cusumSeries, calibrateThreshold, scanSeries, thresholds, buildMatrix, CUSUM_H, T } from '../src/core/detect.mjs';
+import { METHODS, methodById, buildDetector } from '../src/eval/methods.mjs';
+import { prepareSeason, prepareSeasons, evaluateSeason, wilson, summarize, pickTheta, range, DAYS } from '../src/eval/harness.mjs';
+
+const flat = (n, v, jitter = 0) => Array.from({ length: n }, (_, i) => v + (jitter ? ((i * 7) % 5) - 2 : 0));
+
+test('default simulation is unchanged by the noise options', () => {
+  const a = generateSeason();
+  assert.deepEqual(a, generateSeason({ ...NOISE_OFF }));
+  assert.deepEqual(a, generateSeason({ seed: SEASON.seed }));
+  assert.equal(hospitalCases('M/E', 'gastro', 30), hospitalCases('M/E', 'gastro', 30, { seed: SEASON.seed, delay: 7 }));
+});
+
+test('noise options are deterministic, change the data and keep the mean', () => {
+  const noise = { nbTheta: 0.05, volSigma: 0.2, synSigma: 0.2 };
+  assert.deepEqual(generateSeason({ seed: 3, ...noise }), generateSeason({ seed: 3, ...noise }));
+  const mean = opts => {
+    let s = 0, n = 0;
+    for (let seed = 1; seed <= 20; seed++) for (const it of generateSeason({ seed, outbreaks: false, ...opts })) if (it.ward === 'P/N') { s += it.total; n++; }
+    return s / n;
+  };
+  const clean = mean({}), noisy = mean(noise);
+  assert.ok(Math.abs(noisy / clean - 1) < 0.03, `${noisy} vs ${clean}`);
+  assert.notDeepEqual(generateSeason({ seed: 3, ...noise }), generateSeason({ seed: 3 }));
+});
+
+test('outbreaks can be switched off and the hospital delay shifts the hospital curve', () => {
+  const sumGastro = items => items.filter(i => i.ward === 'M/E' && i.day >= 21 && i.day <= 41).reduce((a, i) => a + i.c.gastro, 0);
+  assert.ok(sumGastro(generateSeason({ seed: 5 })) > sumGastro(generateSeason({ seed: 5, outbreaks: false })) + 100);
+  let early = 0, late = 0;
+  for (let d = 20; d < 32; d++) { early += hospitalCases('M/E', 'gastro', d, { seed: 5, delay: 3 }); late += hospitalCases('M/E', 'gastro', d, { seed: 5, delay: 10 }); }
+  assert.ok(early > late);
+});
+
+test('CUSUM detector: quiet series stays normal, a real rise alerts, a reporting jump does not', () => {
+  const n = 40, totals = flat(n, 100), xs = flat(n, 10, 1);
+  assert.ok(cusumSeries(xs, totals, n - 1).every(s => s.level === 'normal'));
+  const rise = xs.map((v, i) => (i >= 28 ? v + 15 : v));
+  const lv = cusumSeries(rise, totals.map((v, i) => (i >= 28 ? v + 15 : v)), n - 1).map(s => s.level);
+  const first = lv.findIndex(l => l === 'alert' || l === 'high');
+  assert.ok(first >= 28 && first <= 32, `first alert day ${first}`);
+  const jumpTotals = totals.map((v, i) => (i >= 28 ? v * 2 : v)), jumpXs = xs.map((v, i) => (i >= 28 ? v * 2 : v));
+  assert.ok(cusumSeries(jumpXs, jumpTotals, n - 1).every(s => s.level === 'normal' || s.level === 'watch'));
+  assert.ok(cusumSeries(jumpXs, jumpTotals, n - 1, 10, thresholds(CUSUM_H, false)).some(s => s.level === 'alert' || s.level === 'high'));
+});
+
+test('CUSUM alerts within three days of a sustained step and stays flagged for over a week', () => {
+  const n = 60, totals = flat(n, 100), base = flat(n, 10, 1);
+  const xs = base.map((v, i) => (i >= 28 && i < 52 ? v + 15 : v)), tot = totals.map((v, i) => (i >= 28 && i < 52 ? v + 15 : v));
+  const lv = cusumSeries(xs, tot, n - 1).map(s => s.level);
+  assert.ok(lv.slice(28, 32).some(l => l === 'alert' || l === 'high'));
+  assert.ok(lv.slice(28, 52).filter(l => l !== 'normal').length >= 7);
+  assert.ok(lv.slice(0, 28).every(l => l === 'normal'));
+});
+
+test('persistence flag demotes a one-day alert onset but keeps strong evidence', () => {
+  const n = 40, totals = flat(n, 100), xs = flat(n, 10, 1);
+  xs[30] = 40; xs[31] = 30;
+  const plain = scanSeries(xs, totals, n - 1, 10, thresholds(5, true, false)).map(s => s.level);
+  const pers = scanSeries(xs, totals, n - 1, 10, thresholds(5, true, true)).map(s => s.level);
+  assert.deepEqual(pers.slice(0, 30), plain.slice(0, 30));
+  assert.ok(pers.filter(l => l === 'alert' || l === 'high').length <= plain.filter(l => l === 'alert' || l === 'high').length);
+});
+
+test('comparison methods produce a level per day and flag a clear step', () => {
+  const n = 45, totals = flat(n, 100), xs = flat(n, 10, 1).map((v, i) => (i >= 32 ? v + 25 : v));
+  for (const m of METHODS) {
+    const theta = m.shipped ?? m.grid[Math.floor(m.grid.length / 2)];
+    const out = buildDetector(m, theta, true)(xs, totals, n - 1);
+    assert.equal(out.length, n);
+    assert.ok(out.every(s => ['normal', 'watch', 'alert', 'high'].includes(s.level)));
+    assert.ok(out.slice(0, 16).every(s => s.level === 'normal'));
+    if (m.id !== 'farrington') assert.ok(out.slice(32, 40).some(s => s.level === 'alert' || s.level === 'high'), m.id);
+    assert.ok(buildDetector(m, theta, true)(flat(n, 10, 1), totals, n - 1).every(s => s.level === 'normal'), `${m.id} quiet`);
+  }
+});
+
+test('harness: the demo season is fully detected with no false episodes', () => {
+  const season = prepareSeason(SEASON.seed);
+  const r = evaluateSeason(season, buildDetector(methodById('cusum'), CUSUM_H, true));
+  assert.equal(r.found, OUTBREAKS.length);
+  assert.equal(r.falseEpisodes, 0);
+  assert.ok(r.leads.every(l => l > 0));
+  assert.ok(r.delays.every(d => d >= 0));
+});
+
+test('harness statistics: Wilson interval, summaries and threshold picking', () => {
+  const [lo, hi] = wilson(90, 90);
+  assert.ok(lo > 0.95 && lo < 0.97 && hi > 0.9999);
+  assert.deepEqual(wilson(0, 0), [0, 1]);
+  const s = summarize([{ found: 3, delays: [4, 5, 6], leads: [7, 8], hospitalMissed: 1, hospitalDelays: [11, 12], falseEpisodes: 1, falseAlertDays: 2, jump: 0 }]);
+  assert.equal(s.detRate, 1);
+  assert.equal(s.meanDelay, 5);
+  assert.equal(s.hospitalMissed, 1);
+  const pts = [{ theta: 3, detRate: 1, faPerSeason: 5, meanDelay: 5 }, { theta: 5, detRate: 1, faPerSeason: 0.8, meanDelay: 6 }, { theta: 7, detRate: 0.9, faPerSeason: 0.1, meanDelay: 7 }];
+  assert.equal(pickTheta(pts, 1).theta, 5);
+  assert.equal(pickTheta(pts, 0.01).theta, 7);
+});
+
+test('calibration raises the threshold for noisier history and needs no outbreak labels', () => {
+  const hist = noise => prepareSeasons(range(201, 204), { ...noise, outbreaks: false }).map(s => s.matrix);
+  const clean = calibrateThreshold(hist({}), { budget: 1 }), noisy = calibrateThreshold(hist({ nbTheta: 0.05, volSigma: 0.2, synSigma: 0.2, dropout: 0.15 }), { budget: 1 });
+  assert.ok(noisy.h > clean.h, `${noisy.h} vs ${clean.h}`);
+  assert.ok(clean.falseAlertsPerSeason <= 1);
+});
+
+test('the matrix builder and detectors agree on the season length', () => {
+  const m = buildMatrix(generateSeason({ seed: 2 }), DAYS - 1);
+  assert.equal(m.totals['P/N'].length, DAYS);
+  assert.equal(intensity(OUTBREAKS[0], OUTBREAKS[0].start - 1), 0);
+  assert.ok(T.alert.z > T.watch.z);
+});
+
+test('an identical bill from the same ward within seconds is rejected as a duplicate', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  const first = await svc.addBill({ ward: 'K/E', text: 'Dolo 650\nElectral' });
+  assert.ok(first.syndromes.length > 0);
+  await assert.rejects(() => svc.addBill({ ward: 'K/E', text: 'electral\n dolo  650' }), err => err.status === 409);
+  await svc.addBill({ ward: 'K/W', text: 'Dolo 650\nElectral' });
+  await svc.addBill({ ward: 'K/E', text: 'Dolo 650\nElectral\nORS' });
+});
+
+test('small daily counts are hidden in API output but the detector still sees them', async () => {
+  const { suppressSmall } = await import('../src/core/privacy.mjs');
+  const r = suppressSmall({ A: { gastro: [0, 3, 5, 12] } }, 5);
+  assert.deepEqual(r.counts.A.gastro, [0, null, 5, 12]);
+  assert.equal(r.hidden, 1);
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  const st = await svc.state();
+  assert.equal(st.privacy.minCell, 5);
+  for (const w of Object.values(st.counts)) for (const xs of Object.values(w)) for (const v of xs) assert.ok(v === null || v === 0 || v >= 5);
+});
+
+test('alerts are staged: early signal first, confirmed once hospital reports follow, each notified once', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const sent = [];
+  const svc = createService({ store: createMemoryStore(), notify: async (subject, message) => { sent.push({ subject, message }); }, log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  let signal = null;
+  for (let i = 0; i < 70 && !signal; i++) {
+    const r = await svc.advance().catch(() => ({ notified: [] }));
+    signal = r.notified.find(n => n.stage === 'signal') || null;
+  }
+  assert.ok(signal, 'an early signal is notified');
+  assert.match(sent.at(-1).subject, /Early signal/);
+  assert.match(sent.at(-1).message, /not yet visible in hospital reports/);
+  let confirmed = null;
+  for (let i = 0; i < 70 && !confirmed; i++) {
+    const r = await svc.advance().catch(() => ({ notified: [] }));
+    confirmed = r.notified.find(n => n.stage === 'confirmed') || null;
+  }
+  assert.ok(confirmed, 'a confirmed notification follows');
+  const all = sent.map(s => s.subject);
+  assert.equal(new Set(all).size, all.length, 'no duplicate notifications');
+});
+
+test('shared-demo lock: sim endpoints refuse without the key, reads and bills still work, health reports the lock', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { route } = await import('../src/core/router.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  const locked = { simAllowed: false };
+  for (const p of ['/api/sim/reset', '/api/sim/advance', '/api/sim/day']) assert.equal((await route(svc, 'POST', p, {}, { day: 30 }, locked)).status, 403);
+  assert.equal((await route(svc, 'GET', '/api/state', {}, {}, locked)).status, 200);
+  assert.equal((await route(svc, 'GET', '/api/health', {}, {}, locked)).body.simLocked, true);
+  assert.equal((await route(svc, 'POST', '/api/sim/advance', {}, {}, { simAllowed: true })).status, 200);
+  assert.equal((await route(svc, 'POST', '/api/sim/advance', {}, {})).status, 200);
+});
+
+test('each notification is claimed once even when two checks run at the same time', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const sent = [];
+  const svc = createService({ store: createMemoryStore(), notify: async s => { sent.push(s); }, log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  const meta = await svc.getMeta();
+  const [a, b] = await Promise.all([svc.notifyNew(30), svc.notifyNew(30)]);
+  void meta;
+  assert.equal(a.length + b.length, new Set(sent).size);
+  assert.ok(sent.length >= 1);
+});
+
+test('demo key check: open when unset, exact match when set, case of header name handled by API Gateway lower-casing', async () => {
+  const { simAllowed } = await import('../src/handlers/api.mjs');
+  const before = process.env.DEMO_KEY;
+  try {
+    delete process.env.DEMO_KEY;
+    assert.equal(simAllowed({}), true);
+    process.env.DEMO_KEY = 's3cret-key';
+    assert.equal(simAllowed({}), false);
+    assert.equal(simAllowed({ 'x-demo-key': 'wrong' }), false);
+    assert.equal(simAllowed({ 'x-demo-key': 's3cret-key' }), true);
+    assert.equal(simAllowed({ 'x-demo-key': 's3cret-keyX' }), false);
+  } finally {
+    if (before === undefined) delete process.env.DEMO_KEY; else process.env.DEMO_KEY = before;
+  }
+});

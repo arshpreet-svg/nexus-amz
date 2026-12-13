@@ -10,6 +10,8 @@ export const SYNDROMES = [
 export const SYNDROME_IDS = SYNDROMES.map(s => s.id);
 export const syndromeById = id => SYNDROMES.find(s => s.id === id) || null;
 
+const RX_ONLY = new Set(['Doxycycline', 'Artemether + lumefantrine', 'Chloroquine', 'Primaquine', 'Azithromycin', 'Amoxicillin + clavulanate', 'Ofloxacin + ornidazole', 'Norfloxacin + tinidazole', 'Metronidazole', 'Ondansetron']);
+
 const TABLE = [
   ['Oral rehydration salts', 'gastro', 'ors', 'electral', 'oral rehydration', 'orsl', 'walyte', 'prolyte', 'relyte'],
   ['Zinc sulphate', 'gastro', 'zinc', 'zinconia', 'z&d', 'zinc sulphate', 'zinc sulfate', 'baczinc'],
@@ -71,7 +73,7 @@ export function classifyLines(lines) {
     const line = String(raw || '').trim();
     if (!line) continue;
     const m = matchMedicine(line);
-    if (m) items.push({ line, generic: m.generic, syndrome: m.syndrome, source: 'dictionary' });
+    if (m) items.push({ line, generic: m.generic, syndrome: m.syndrome, source: 'dictionary', rx: RX_ONLY.has(m.generic) });
     else unmatched.push(line);
   }
   return { items, unmatched };

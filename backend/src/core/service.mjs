@@ -1,8 +1,22 @@
 import { generateSeason, hospitalCases, SEASON, dayToDate, prettyDate, OUTBREAKS, VOLUME_JUMPS, HOSPITAL_DELAY } from './simulate.mjs';
-import { analyze, LEVELS, T, WINDOW, BASELINE_DAYS } from './detect.mjs';
+import { suppressSmall, MIN_CELL } from './privacy.mjs';
+import { analyze, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.mjs';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.mjs';
 import { WARDS, WARD_IDS, wardById } from './wards.mjs';
 import { templateAdvice } from './advice.mjs';
+
+const DEDUPE_MS = 10_000;
+
+function fnv(str) {
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x85ebca6b) >>> 0;
+    b ^= b >>> 13;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -49,6 +63,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     let bills = 0;
     for (const w of WARD_IDS) for (const v of R.totals[w]) bills += v;
     const active = R.events.filter(e => e.active);
+    const shown = suppressSmall(R.counts);
     const leads = R.events.filter(e => e.lead != null && e.lead > 0).map(e => e.lead);
     return {
       mode,
@@ -59,13 +74,14 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       events: R.events.map(e => ({
         ...e, onsetDate: dayToDate(e.onset), officialDate: e.official == null ? null : dayToDate(e.official)
       })),
-      counts: R.counts, totals: R.totals, hospital: hospitalMatrix(day),
+      counts: shown.counts, totals: R.totals, hospital: hospitalMatrix(day),
+      privacy: { minCell: MIN_CELL, hiddenCells: shown.hidden },
       stats: {
-        billsAnalysed: bills, wardsMonitored: WARDS.length, activeAlerts: active.length,
+        billsAnalysed: bills, wardsMonitored: WARDS.length, activeAlerts: active.length, signalOnly: active.filter(e => e.stage === 'signal').length, confirmedAlerts: active.filter(e => e.stage === 'confirmed').length,
         avgLeadDays: leads.length ? +(leads.reduce((a, b) => a + b, 0) / leads.length).toFixed(1) : null,
         confirmedByHospitals: leads.length
       },
-      method: { window: WINDOW, baselineDays: BASELINE_DAYS, thresholds: T, hospitalDelayDays: HOSPITAL_DELAY },
+      method: { detector: 'cusum', window: WINDOW, baselineDays: BASELINE_DAYS, cusumH: CUSUM_H, cusumK: CUSUM_K, thresholds: DEFAULT_THRESHOLDS, hospitalDelayDays: HOSPITAL_DELAY },
       recentBills: await store.recentBills(8),
       services: { ocr: !!ocr, ai: !!ai, notify: !!notify }
     };
@@ -77,17 +93,26 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const sent = [];
     for (const e of R.events) {
       if (!e.active) continue;
-      const key = `${meta.runId}|notify|${e.ward}|${e.syndrome}|${e.onset}`;
-      if (await store.hasFlag(key)) continue;
-      await store.setFlag(key);
-      const adv = await advice(e.ward, e.syndrome, day, R);
-      const w = wardById(e.ward), s = syndromeById(e.syndrome);
-      const subject = `Aushadh Radar: ${s.short} alert in ward ${e.ward} (${w.name})`;
-      const message = `${adv.text}\n\nOpen the dashboard to see the ward's trend.\nSignal date: ${dayToDate(day)}.`;
-      if (notify) {
-        try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
+      const base = `${meta.runId}|notify|${e.ward}|${e.syndrome}|${e.onset}`;
+      const claim = k => (store.claimFlag ? store.claimFlag(k, 90) : store.hasFlag(k).then(seen => (seen ? false : store.setFlag(k).then(() => true))));
+      const signalClaimed = await claim(base);
+      const confirmedClaimed = e.stage === 'confirmed' ? await claim(`${base}|confirmed`) : false;
+      const due = confirmedClaimed ? ['confirmed'] : signalClaimed ? ['signal'] : [];
+      for (const stage of due) {
+        const adv = await advice(e.ward, e.syndrome, day, R);
+        const w = wardById(e.ward), s = syndromeById(e.syndrome);
+        const tag = stage === 'signal' ? 'Early signal' : 'Confirmed by hospital reports';
+        const subject = `Aushadh Radar: ${tag}, ${s.short} in ward ${e.ward} (${w.name})`;
+        const lead = stage === 'confirmed' && e.lead != null ? `\nThe chemist signal came ${e.lead} days before hospital reports flagged it.` : '';
+        const intro = stage === 'signal'
+          ? 'This is an early signal from chemist sales. It is not yet visible in hospital reports. Prepare and verify.\n\n'
+          : 'Hospital reports now show the same rise. Treat this as confirmed.' + lead + '\n\n';
+        const message = `${intro}${adv.text}\n\nOpen the dashboard to see the ward's trend.\nSignal date: ${dayToDate(day)}.`;
+        if (notify) {
+          try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
+        }
+        sent.push({ ward: e.ward, syndrome: e.syndrome, onset: e.onset, stage, subject });
       }
-      sent.push({ ward: e.ward, syndrome: e.syndrome, onset: e.onset, subject });
     }
     return sent;
   }
@@ -147,6 +172,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     }
     const syndromes = [...new Set(items.map(i => i.syndrome).filter(Boolean))];
     const meta = await getMeta();
+    const fingerprint = fnv(`${meta.runId}|${ward}|${Math.floor(Date.now() / DEDUPE_MS)}|${lines.map(l => l.toLowerCase().replace(/\s+/g, ' ')).sort().join('|')}`);
+    if (store.claimFlag && !(await store.claimFlag(`bill|${fingerprint}`))) throw new HttpError(409, 'This bill was just submitted. Duplicates within 10 seconds are ignored.');
     await store.incrementDay(ward, meta.currentDay, syndromes);
     await store.putBill({
       at: new Date().toISOString(), ward, day: meta.currentDay, source,

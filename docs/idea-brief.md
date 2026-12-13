@@ -25,11 +25,12 @@ In India, people go to the **chemist first**. A family with diarrhoea buys ORS a
 
 We built a realistic simulator of a monsoon season. It covers 24 wards with population-based bill volumes, seasonal rises and weekday effects. It hides three outbreaks in it (water contamination in Govandi, a dengue cluster in Andheri East, leptospirosis after flooding in Malad), plus a ward where many new chemists join (Kurla). Hospital reports lag the chemist signal by the usual hospital visit, lab test and weekly-report delay.
 
-Across 30 simulated seasons:
-- **90 of 90** outbreaks were caught.
-- They were caught an average of **7.5 days before** hospital-report surveillance flagged the same outbreak.
-- There were only **0.6 false alarms per season** across all wards and groups.
-- The share check cut false alarms from the Kurla reporting jump **five-fold**.
+Across 45 held-out simulated seasons (135 hidden outbreaks):
+- **135 of 135** outbreaks were flagged, on average 5.8 days after they truly began.
+- That was an average of **7.3 days before** the simulated hospital series flagged them. The hospital delay is our assumption (7 days); at 3, 5 and 10 days the lead is 3.4, 5.3 and 10.5 days.
+- There were **0.6 false alarms per season** across all wards and groups.
+- With heavy simulated noise, a threshold calibrated from outbreak-free history still flagged 133 of 135, where the earlier z-score detector flagged 100 at the same false-alarm budget.
+- All of this is simulated. The next step is a pilot with real chemist data.
 
 ## Why it matters
 

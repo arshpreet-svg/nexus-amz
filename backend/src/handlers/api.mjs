@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { createService } from '../core/service.mjs';
 import { route } from '../core/router.mjs';
 import { createDynamoStore } from '../aws/store-dynamo.mjs';
@@ -31,7 +32,7 @@ export const handler = async event => {
       return respond(400, { error: 'Request body must be JSON' });
     }
   }
-  const res = await route(getService(), method, path, event.queryStringParameters || {}, body);
+  const res = await route(getService(), method, path, event.queryStringParameters || {}, body, { simAllowed: simAllowed(event.headers) });
   return respond(res.status, res.body);
 };
 
@@ -41,4 +42,12 @@ function respond(statusCode, body) {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
     body: JSON.stringify(body)
   };
+}
+
+export function simAllowed(headers = {}) {
+  const expected = process.env.DEMO_KEY || '';
+  if (!expected) return true;
+  const given = String(headers['x-demo-key'] || '');
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }

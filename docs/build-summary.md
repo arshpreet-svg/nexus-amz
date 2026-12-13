@@ -27,14 +27,21 @@ A fully serverless application in the **ap-south-1 (Mumbai)** region, deployed w
 
 ## Detection method
 
-Detection uses explainable statistics in the style of the CDC's EARS methods:
-- 3-day window vs 14-day baseline
-- Poisson noise floor
-- Alert when z ≥ 5, count ≥ 2.2× normal and share of all bills ≥ 1.7× normal
-- Two-day confirmation
-- Alert days excluded from later baselines
+Detection uses explainable statistics in the family of the CDC's EARS methods and Page's CUSUM:
+- Each day, a ward and symptom group is scored against its own previous 14 days (ending 3 days back), with a Poisson noise floor.
+- Small excesses accumulate (CUSUM, k = 0.5, capped), so a steady rise is caught without needing one huge day.
+- An alert also needs the 3-day count to be at least 2.2 times normal and the group's share of all bills at least 1.7 times normal, so a rise in reporting is not mistaken for disease.
+- An alert needs a watch the day before. Alert days are excluded from later baselines.
+- The CUSUM threshold can be calibrated on outbreak-free history, with no outbreak labels (`calibrateThreshold`), and it rises automatically when counts are noisier than Poisson.
 
-Validated on 30 simulated seasons (`node scripts/validate.mjs`): 90/90 outbreaks caught, on average 7.5 days before hospital-report surveillance, with 0.6 false alarms per season.
+Evaluated on 45 held-out simulated seasons (`node scripts/validate.mjs`, full tables in `docs/evaluation.md`): 135/135 outbreaks flagged, 5.8 days on average after the true start, 7.3 days before the simulated hospital series (which assumes a 7-day lag), 0.6 false alarms per season. These are simulator results only.
+
+## Staged alerts and privacy
+
+- Every event has a stage. **Early signal** means the chemist data flags it and hospital reports have not. **Confirmed** means the hospital series now flags it too. Ward officers get one SNS message per stage per event, and a jump straight to a confirmed event sends only the confirmed message.
+- Prescription-only medicines (antimalarials, doxycycline, antibiotics) carry an `rx` flag in the dictionary so a later release can use them as a stronger confirming signal. The current stage uses hospital reports only.
+- The API hides any daily ward and symptom count under 5 (`privacy.minCell`). The dashboard draws gaps for those days and hides the normal-range band where its inputs are hidden. The detector itself uses the true counts. About a third of cells fall under 5 in the simulated season, mostly in low-volume groups.
+- Identical bills from one ward within 10 seconds are rejected, and API Gateway throttles to 15 requests per second (burst 30).
 
 ## Reliability and quality
 

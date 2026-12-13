@@ -3,4 +3,10 @@ infra/packaged.yaml
 .aws-sam/
 *.log
 .env
+.env.*
 .DS_Store
+rootkey.csv
+*accessKeys.csv
+*.pem
+*.key
+credentials

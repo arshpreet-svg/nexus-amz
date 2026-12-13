@@ -19,6 +19,8 @@ export const VOLUME_JUMPS = [{ ward: 'L', fromDay: 35, factor: 1.7, story: '15 n
 
 export const HOSPITAL_DELAY = 7;
 
+export const NOISE_OFF = { nbTheta: 0, volSigma: 0, synSigma: 0, dropout: 0 };
+
 export function dayToDate(day) {
   const d = new Date(SEASON.startDate + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + day);
@@ -55,6 +57,25 @@ function poisson(lambda, rnd) {
 function gaussian(rnd) {
   return Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
 }
+function gammaSample(shape, rnd) {
+  if (shape < 1) return gammaSample(shape + 1, rnd) * Math.pow(rnd() + 1e-12, 1 / shape);
+  const d = shape - 1 / 3, c = 1 / Math.sqrt(9 * d);
+  for (;;) {
+    let x, v;
+    do { x = gaussian(rnd); v = 1 + c * x; } while (v <= 0);
+    v = v * v * v;
+    const u = rnd();
+    if (u < 1 - 0.0331 * x ** 4 || Math.log(u + 1e-12) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v;
+  }
+}
+function count(lambda, theta, rnd, noise) {
+  if (lambda <= 0) return 0;
+  if (!theta) return poisson(lambda, rnd);
+  return poisson(lambda * gammaSample(1 / theta, noise) * theta, rnd);
+}
+function lognormal(sigma, noise) {
+  return sigma ? Math.exp(sigma * gaussian(noise) - sigma * sigma / 2) : 1;
+}
 
 export function intensity(o, day) {
   if (day < o.start || day > o.end) return 0;
@@ -70,18 +91,23 @@ function season(syndrome, day) {
   return 1;
 }
 
-export function generateSeason() {
+export function generateSeason(opts = {}) {
+  const seed = opts.seed ?? SEASON.seed;
+  const nz = { ...NOISE_OFF, ...opts };
   const items = [];
   for (const w of WARDS) {
     for (let day = 0; day < SEASON.days; day++) {
-      const rnd = mulberry32(hash(`${SEASON.seed}|${w.id}|${day}`));
+      const rnd = mulberry32(hash(`${seed}|${w.id}|${day}`));
+      const noise = mulberry32(hash(`noise|${seed}|${w.id}|${day}`));
       const weekday = new Date(dayToDate(day) + 'T00:00:00Z').getUTCDay();
       let volume = w.pop * BILLS_PER_LAKH * (weekday === 0 ? 0.75 : 1);
       for (const j of VOLUME_JUMPS) if (j.ward === w.id && day >= j.fromDay) volume *= j.factor;
-      let total = poisson(volume, rnd);
+      if (nz.dropout && noise() < nz.dropout) volume *= 0.4 * noise();
+      volume *= lognormal(nz.volSigma, noise);
+      let total = count(volume, nz.nbTheta, rnd, noise);
       const c = {};
-      for (const s of SYNDROME_IDS) c[s] = poisson(total * BASE_SHARE[s] * season(s, day), rnd);
-      for (const o of OUTBREAKS) {
+      for (const s of SYNDROME_IDS) c[s] = count(total * BASE_SHARE[s] * season(s, day) * lognormal(nz.synSigma, noise), nz.nbTheta, rnd, noise);
+      for (const o of (opts.outbreaks === false ? [] : OUTBREAKS)) {
         if (o.ward !== w.id) continue;
         const k = intensity(o, day);
         if (!k) continue;
@@ -97,15 +123,16 @@ export function generateSeason() {
   return items;
 }
 
-export function hospitalCases(wardId, syndrome, day) {
+export function hospitalCases(wardId, syndrome, day, opts = {}) {
   const w = WARDS.find(x => x.id === wardId);
   if (!w || day < 0) return 0;
-  const rnd = mulberry32(hash(`hosp|${SEASON.seed}|${wardId}|${syndrome}|${day}`));
+  const seed = opts.seed ?? SEASON.seed, delay = opts.delay ?? HOSPITAL_DELAY;
+  const rnd = mulberry32(hash(`hosp|${seed}|${wardId}|${syndrome}|${day}`));
   let lambda = w.pop * BILLS_PER_LAKH * BASE_SHARE[syndrome] * 0.12 * season(syndrome, day);
   for (const o of OUTBREAKS) {
     if (o.ward !== wardId) continue;
     const amount = o.syndrome === syndrome ? o.extra : (o.also[syndrome] || 0);
-    lambda += amount * 0.45 * intensity(o, day - HOSPITAL_DELAY);
+    lambda += amount * 0.45 * intensity(o, day - delay);
   }
   return poisson(lambda, rnd);
 }

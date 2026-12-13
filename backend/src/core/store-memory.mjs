@@ -21,6 +21,7 @@ export function createMemoryStore() {
     async recentBills(n) { return bills.slice(0, n); },
     async hasFlag(k) { return flags.has(k); },
     async setFlag(k) { flags.add(k); },
+    async claimFlag(k) { if (flags.has(k)) return false; flags.add(k); return true; },
     async getCache(k) { return cache.has(k) ? cache.get(k) : null; },
     async putCache(k, v) { cache.set(k, v); }
   };

@@ -144,7 +144,7 @@ function renderAlerts() {
       onclick: () => { follow = false; sel = { ward: e.ward, syndrome: e.syndrome }; render(); }
     },
       el('span', { class: `pill ${level}`, text: pillText }),
-      el('span', {}, el('b', { text: `${synLabel(e.syndrome)} · ${e.ward} ${w.name}` }), el('small', { text: `Radar alert ${fmtIso(e.onsetDate)}. ` }, hosp)),
+      el('span', {}, el('b', { text: `${synLabel(e.syndrome)} · ${e.ward} ${w.name}` }), el('small', { text: `${e.stage === 'signal' ? 'Early signal, not yet confirmed' : 'Confirmed by hospital reports'}: radar alert ${fmtIso(e.onsetDate)}. ` }, hosp)),
       el('span', { class: 'ratio', text: `×${ratio}` })
     ));
   }
@@ -170,6 +170,8 @@ function renderDetail() {
   $('detailSub').textContent = `${synLabel(sel.syndrome)}: ${LEVEL_NAME[sc.level].toLowerCase()}. ` +
     (ev ? `Radar alert on ${fmtIso(ev.onsetDate)}` + (ev.official != null ? `, hospital reports flagged it ${ev.lead} days later.` : ', not yet visible in hospital reports.') : 'No alert for this group in this ward.');
   drawChart(ev);
+  const pv = S.privacy;
+  $('privacyNote').textContent = pv && pv.hiddenCells ? `Daily counts below ${pv.minCell} are hidden to protect privacy and left as gaps in the line. The detector still uses the true counts.` : '';
   const facts = $('facts');
   facts.replaceChildren(
     el('div', {}, el('b', { text: `${sc.recent}` }), 'bills in last 3 days'),
@@ -210,6 +212,7 @@ async function renderAdvisory(sc, ev) {
 function baselineBand(xs, t) {
   const b0 = t - WINDOW - BASELINE + 1, b1 = t - WINDOW;
   if (b0 < 0) return null;
+  for (let d = b0; d <= b1; d++) if (xs[d] === null) return null;
   let s = 0; for (let d = b0; d <= b1; d++) s += xs[d];
   const mu = s / BASELINE;
   let v = 0; for (let d = b0; d <= b1; d++) v += (xs[d] - mu) ** 2;
@@ -232,7 +235,7 @@ function drawChart(ev, hoverX) {
   const m = { l: 34, r: 12, t: 26, b: 28 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
   let max = 4;
-  for (let d = 0; d < n; d++) max = Math.max(max, xs[d], hs[d]);
+  for (let d = 0; d < n; d++) max = Math.max(max, xs[d] ?? 0, hs[d]);
   const bands = [];
   const freezeAt = ev ? ev.onset : Infinity;
   for (let d = 0; d < n; d++) {
@@ -269,22 +272,27 @@ function drawChart(ev, hoverX) {
   }
   const line = (arr, stroke, dash, width) => {
     let p = '';
-    for (let d = 0; d < n; d++) p += `${d ? 'L' : 'M'}${X(d)},${Y(arr[d])}`;
+    let pen = false;
+    for (let d = 0; d < n; d++) {
+      if (arr[d] === null) { pen = false; continue; }
+      p += `${pen ? 'L' : 'M'}${X(d)},${Y(arr[d])}`;
+      pen = true;
+    }
     return `<path d="${p}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
   };
   s += line(hs, c('--hosp'), '5 4', 2);
   s += line(xs, c('--chart'), '', 2.5);
-  s += `<circle cx="${X(n - 1)}" cy="${Y(xs[n - 1])}" r="4.5" fill="${c('--chart')}" stroke="${c('--panel')}" stroke-width="2"/>`;
+  if (xs[n - 1] !== null) s += `<circle cx="${X(n - 1)}" cy="${Y(xs[n - 1])}" r="4.5" fill="${c('--chart')}" stroke="${c('--panel')}" stroke-width="2"/>`;
   chartGeom = { X, Y, m, pw, n, xs, hs, bands, span };
   if (hoverX != null) {
     const d = Math.max(0, Math.min(n - 1, Math.round((hoverX - m.l) / pw * span)));
     s += `<line x1="${X(d)}" x2="${X(d)}" y1="${m.t}" y2="${m.t + ph}" stroke="${c('--muted')}" stroke-dasharray="2 3"/>`;
-    s += `<circle cx="${X(d)}" cy="${Y(xs[d])}" r="4" fill="${c('--chart')}"/>`;
+    if (xs[d] !== null) s += `<circle cx="${X(d)}" cy="${Y(xs[d])}" r="4" fill="${c('--chart')}"/>`;
     const tip = $('tip');
     tip.hidden = false;
     tip.replaceChildren(
       el('b', { text: fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' }) }), el('br'),
-      `Chemist bills: ${xs[d]}`, el('br'),
+      `Chemist bills: ${xs[d] === null ? `under ${S.privacy ? S.privacy.minCell : 5} (hidden)` : xs[d]}`, el('br'),
       `Hospital cases: ${hs[d]}`,
       ...(bands[d] ? [el('br'), `Normal range: ${Math.round(bands[d][0])}–${Math.round(bands[d][1])}`] : [])
     );

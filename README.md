@@ -6,12 +6,15 @@ When dengue, cholera or leptospirosis starts spreading in a neighbourhood, peopl
 
 Aushadh Radar reads that early signal. Chemists upload a bill (photo or typed). AWS turns each medicine into a symptom group, and a statistical detector watches every BMC ward for unusual jumps. The ward health team gets an alert with recommended first actions, **about a week before hospital numbers rise**.
 
-| What we measured (30 simulated monsoon seasons, `node scripts/validate.mjs`) | Result |
+| Simulation results (45 held-out seasons, 135 hidden outbreaks, `node scripts/validate.mjs`) | Result |
 |---|---|
-| Hidden outbreaks caught | **90 / 90** |
-| Average warning before hospital reports flag the same outbreak | **7.5 days** (minimum 3) |
+| Hidden outbreaks flagged | **135 / 135** (95% interval 97% to 100%) |
+| Average time from true outbreak start to alert | **5.8 days** |
+| Average lead over the *simulated* hospital series (assumed 7-day lag, tested 3 to 10) | **7.3 days** |
 | False alarms per season, across 24 wards × 6 symptom groups | **0.6** |
-| False alarms when 15 new chemists join in one ward (share check on vs off) | **3 vs 15** in 30 seasons |
+| Heavy simulated noise (overdispersion, demand swings, reporting gaps), threshold calibrated from outbreak-free history | **133 / 135** at 0.84 false alarms per season; the earlier z-score detector found 100 / 135 at the same budget |
+
+**These numbers come from our own simulator, not from real chemist or hospital data.** The lead over hospitals mostly reflects the hospital delay we assumed. Full tables, seeds and limitations: [docs/evaluation.md](docs/evaluation.md) and the Evidence section of the dashboard.
 
 > The dashboard replays one **simulated** season (the detector is never told where the outbreaks are). Bills reported through the chemist portal are real inputs and are counted live.
 
@@ -68,7 +71,8 @@ The detector is plain, explainable statistics: a health officer can see exactly 
 ```bash
 cd backend
 npm install
-npm test             # 12 tests: dictionary, detector, alerts, storage, fallbacks
+npm test             # 30 tests: dictionary, detector, evaluation harness, alerts, storage, fallbacks
+node ../scripts/evidence.mjs   # regenerate frontend/evidence.json and docs/evaluation.md (about 90 s)
 npm run local        # http://localhost:8080
 ```
 
@@ -85,6 +89,8 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Region ap-south-1 -
 ./scripts/deploy.sh ap-south-1 you@example.com
 ```
 
+To keep strangers from restarting a shared demo, set a key: `DEMO_KEY=choose-a-long-random-value ./scripts/deploy.sh ap-south-1 you@example.com` (PowerShell: `-DemoKey`). Open the site once as `https://<your-url>/#key=choose-a-long-random-value`. Only that browser can drive the simulation on AWS. Everyone else gets a private in-browser replay, so nobody can disturb your demo. Without a key the controls stay open. A staging copy: `./scripts/deploy.sh ap-south-1 "" aushadh-radar-staging`.
+
 The script runs the tests, deploys the CloudFormation stack and uploads the website. Then it prints the live HTTPS link. To use Claude, turn on access to the Claude model in the Amazon Bedrock console (Model access). Without it, the app still works with the dictionary and standard advisories. Everything fits the AWS Free Tier and new-account credits.
 
 ## Project layout
@@ -97,5 +103,5 @@ backend/test/          unit and integration tests
 frontend/              dashboard and chemist portal (plain HTML/CSS/JS, no build step)
 infra/template.yaml    AWS SAM / CloudFormation template
 scripts/               deploy, validate, sync shared core into the website
-docs/                  idea brief, build summary, demo video script
+docs/                  idea brief, build summary, evaluation tables, demo runbook
 ```

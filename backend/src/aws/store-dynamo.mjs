@@ -91,6 +91,15 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     async setFlag(k) {
       await client.send(new PutCommand({ TableName: T, Item: { pk: 'FLAG', sk: k, expiresAt: ttl(90) } }));
     },
+    async claimFlag(k, days = 1) {
+      try {
+        await client.send(new PutCommand({ TableName: T, Item: { pk: 'FLAG', sk: k, expiresAt: ttl(days) }, ConditionExpression: 'attribute_not_exists(pk)' }));
+        return true;
+      } catch (err) {
+        if (err && err.name === 'ConditionalCheckFailedException') return false;
+        throw err;
+      }
+    },
     async getCache(k) {
       const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'CACHE', sk: k } }));
       return r.Item ? r.Item.value : null;

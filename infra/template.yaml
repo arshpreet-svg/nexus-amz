@@ -19,6 +19,12 @@ Parameters:
     AllowedValues: ['true', 'false']
     Description: Set to false to run without Bedrock (dictionary and standard advisories only).
 
+  DemoKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional secret that unlocks the simulation controls on the shared site. Visitors without it get a private in-browser replay. Leave empty to keep the controls open.
+
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
 
@@ -34,6 +40,7 @@ Globals:
         TOPIC_ARN: !Ref AlertTopic
         BEDROCK_MODEL_ID: !Ref BedrockModelId
         AI_ENABLED: !Ref AiEnabled
+        DEMO_KEY: !Ref DemoKey
 
 Resources:
   Table:
@@ -64,6 +71,10 @@ Resources:
 
   HttpApi:
     Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 30
+        ThrottlingRateLimit: 15
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -139,10 +150,17 @@ Resources:
         const s3 = new S3Client({});
         const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8' };
         const TEXT = new Set(['html', 'js', 'css', 'json', 'svg', 'txt']);
+        const SECURITY = {
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'x-frame-options': 'DENY',
+          'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        };
         exports.handler = async (event) => {
-          let key = decodeURIComponent(event.rawPath || '/').replace(/^\/+/, '');
+          let key;
+          try { key = decodeURIComponent(event.rawPath || '/').replace(/^\/+/, ''); } catch { return { statusCode: 400, headers: SECURITY, body: 'Bad request' }; }
           if (!key || key.endsWith('/')) key += 'index.html';
-          if (key.includes('..')) return { statusCode: 400, body: 'Bad request' };
+          if (key.includes('..')) return { statusCode: 400, headers: SECURITY, body: 'Bad request' };
           try {
             const r = await s3.send(new GetObjectCommand({ Bucket: process.env.SITE_BUCKET, Key: key }));
             const buf = Buffer.from(await r.Body.transformToByteArray());
@@ -150,12 +168,12 @@ Resources:
             const isText = TEXT.has(ext);
             return {
               statusCode: 200,
-              headers: { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': key === 'index.html' ? 'no-cache' : 'public, max-age=300' },
+              headers: { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': key === 'index.html' ? 'no-cache' : 'public, max-age=300', ...SECURITY },
               isBase64Encoded: !isText,
               body: isText ? buf.toString('utf8') : buf.toString('base64')
             };
           } catch (e) {
-            return { statusCode: e.name === 'NoSuchKey' ? 404 : 500, headers: { 'content-type': 'text/plain' }, body: e.name === 'NoSuchKey' ? 'Not found' : 'Error' };
+            return { statusCode: e.name === 'NoSuchKey' ? 404 : 500, headers: { 'content-type': 'text/plain', ...SECURITY }, body: e.name === 'NoSuchKey' ? 'Not found' : 'Error' };
           }
         };
       Events:

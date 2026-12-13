@@ -6,15 +6,32 @@ const BASE = (typeof window !== 'undefined' && window.AUSHADH_API_BASE) || '';
 let offline = null;
 export let mode = 'checking';
 
-export async function init() {
+function demoKey() {
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
-    const r = await fetch(BASE + '/api/health', { cache: 'no-store', signal: ctrl.signal });
-    clearTimeout(timer);
+    const m = /[#&]key=([^&]+)/.exec(location.hash);
+    if (m) { sessionStorage.setItem('aushadhKey', decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname + location.search); }
+    return sessionStorage.getItem('aushadhKey') || '';
+  } catch { return ''; }
+}
+const KEY = demoKey();
+
+async function health() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(BASE + '/api/health', { cache: 'no-store', signal: ctrl.signal, headers: KEY ? { 'x-demo-key': KEY } : undefined });
     if (!r.ok) throw new Error('health ' + r.status);
     const j = await r.json();
     if (!j || j.ok !== true) throw new Error('bad health');
+    return j;
+  } finally { clearTimeout(timer); }
+}
+
+export async function init() {
+  try {
+    let j;
+    try { j = await health(); } catch { j = await health(); }
+    if (j.simLocked) throw new Error('locked');
     mode = 'online';
     return j;
   } catch {
@@ -35,7 +52,7 @@ export async function api(method, path, { query, body } = {}) {
   try {
     r = await fetch(BASE + path + qs, {
       method, cache: 'no-store',
-      headers: body ? { 'content-type': 'application/json' } : undefined,
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(KEY ? { 'x-demo-key': KEY } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
   } catch {
