@@ -71,7 +71,7 @@ The detector is plain, explainable statistics: a health officer can see exactly 
 ```bash
 cd backend
 npm install
-npm test             # 37 tests: dictionary, detector, evaluation harness, alerts, storage, fallbacks
+npm test             # 41 tests: dictionary, detector, evaluation harness, alerts, privacy, storage, fallbacks
 node ../scripts/evidence.mjs   # regenerate frontend/evidence.json and docs/evaluation.md (about 90 s)
 npm run local        # http://localhost:8080
 ```

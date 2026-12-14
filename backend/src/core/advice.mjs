@@ -32,8 +32,10 @@ const ACTIONS = {
 };
 
 export function templateAdvice(ctx) {
+  const level = ctx.ratio == null ? 'well above the normal level' : `${ctx.ratio}× the normal level`;
+  const detail = ctx.recent == null ? '' : ` (${ctx.recent} bills against about ${ctx.expected} expected)`;
   const lines = [
-    `${ctx.syndromeLabel} medicine sales in ward ${ctx.ward} (${ctx.wardName}) are ${ctx.ratio}× the normal level over the last 3 days (${ctx.recent} bills against about ${ctx.expected} expected), first flagged on ${ctx.onsetDate}.`,
+    `${ctx.syndromeLabel} medicine sales in ward ${ctx.ward} (${ctx.wardName}) are ${level} over the last 3 days${detail}, first flagged on ${ctx.onsetDate}.`,
     'This is an early signal from chemist sales, not confirmed cases. Recommended first steps:'
   ];
   for (const a of ACTIONS[ctx.syndrome] || ACTIONS.fever) lines.push('• ' + a);

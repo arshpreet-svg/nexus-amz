@@ -56,7 +56,7 @@ The system keeps only ward, day and medicine-group counts, and never names, phon
 
 - **Same code everywhere.** The core logic (`backend/src/core`) runs in Lambda, in a local Node server and in the browser. The website can never show a blank screen: if the API is unreachable, it switches to an in-browser offline demo.
 - **Graceful degradation.** A Bedrock or Textract failure never breaks a request. The app falls back to the dictionary and standard advisories, or asks for typed input.
-- **Tests.** 12 automated tests cover the dictionary, detector accuracy, no false alarms in the demo season, map and alert agreement on every day, one notification per outbreak, privacy of stored bills, API errors, AI fallback, and DynamoDB paging and retries.
+- **Tests.** 41 automated tests cover the dictionary, detector accuracy and evaluation harness, no false alarms in the demo season, map and alert agreement on every day, one notification per outbreak, staged alerts, privacy of stored bills and of every published figure, the demo-key and chemist-code locks, the impact model, API errors, AI fallback, and DynamoDB paging and retries.
 
 ## Cost
 

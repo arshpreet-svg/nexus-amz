@@ -1,5 +1,5 @@
 import { generateSeason, hospitalCases, SEASON, dayToDate, prettyDate, OUTBREAKS, VOLUME_JUMPS, HOSPITAL_DELAY } from './simulate.mjs';
-import { suppressSmall, MIN_CELL, publicTotals, publicWards, TOTAL_STEP } from './privacy.mjs';
+import { suppressSmall, MIN_CELL, publicTotals, publicWards, publicScore, TOTAL_STEP } from './privacy.mjs';
 import { wardMultipliers } from './feedback.mjs';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.mjs';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.mjs';
@@ -122,7 +122,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       const confirmedClaimed = e.stage === 'confirmed' ? await claim(`${base}|confirmed`) : false;
       const due = confirmedClaimed ? ['confirmed'] : signalClaimed ? ['signal'] : [];
       for (const stage of due) {
-        const adv = await advice(e.ward, e.syndrome, day, R);
+        const adv = await advice(e.ward, e.syndrome, day, R, { exact: true });
         const w = wardById(e.ward), s = syndromeById(e.syndrome);
         const tag = stage === 'signal' ? 'Early signal' : e.confirmedBy === 'prescriptions' ? 'Confirmed by prescription sales' : 'Confirmed by hospital reports';
         const subject = `Aushadh Radar: ${tag}, ${s.short} in ward ${e.ward} (${w.name})`;
@@ -221,18 +221,19 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     };
   }
 
-  async function advice(ward, syndrome, dayParam, precomputed) {
+  async function advice(ward, syndrome, dayParam, precomputed, { exact = false } = {}) {
     if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
     const meta = await getMeta();
     const day = clampDay(Math.min(Number.isFinite(dayParam) ? dayParam : meta.currentDay, meta.currentDay));
-    const key = `${meta.runId}|advice|${ward}|${syndrome}|${day}`;
+    const key = `${meta.runId}|advice${exact ? '' : '-public'}|${ward}|${syndrome}|${day}`;
     const cached = await store.getCache(key);
     if (cached) return cached;
     const R = precomputed || await compute(day);
-    const sc = R.levels[ward][syndrome];
+    const view = (w, sy) => (exact ? R.levels[w][sy] : publicScore(R.levels[w][sy], R.counts[w][sy].slice(0, day + 1)));
+    const sc = view(ward, syndrome);
     const ep = R.events.find(e => e.ward === ward && e.syndrome === syndrome && e.onset <= day && day - e.last < 3);
     const others = SYNDROME_IDS.filter(s => s !== syndrome && R.levels[ward][s].level !== 'normal')
-      .map(s => `${syndromeById(s).label} ${R.levels[ward][s].ratio}×`);
+      .map(s => { const o = view(ward, s); return o.ratio == null ? `${syndromeById(s).label} also elevated` : `${syndromeById(s).label} ${o.ratio}×`; });
     const w = wardById(ward), s = syndromeById(syndrome);
     const ctx = {
       ward, wardName: w.name, syndrome, syndromeLabel: s.label, level: sc.level,

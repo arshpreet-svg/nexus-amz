@@ -18,7 +18,7 @@ const SHIPPED = { methodId: 'cusum', theta: CUSUM_H, gates: true, label: `Radar 
 const LEGACY = { methodId: 'radar', theta: T.alert.z, gates: true, label: 'Radar v1 as previously shipped (z = 5)' };
 
 const configs = [];
-for (const m of METHODS) for (const gates of [true, false]) configs.push({ m, gates, key: `${m.id}|${gates ? 'g' : 'u'}` });
+for (const m of METHODS.filter(x => !x.nb)) for (const gates of [true, false]) configs.push({ m, gates, key: `${m.id}|${gates ? 'g' : 'u'}` });
 const stressConfigs = configs.filter(c => c.gates || c.m.id === 'cusum');
 const curveConfigs = stressConfigs;
 

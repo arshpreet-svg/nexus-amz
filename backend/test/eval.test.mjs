@@ -403,3 +403,31 @@ test('impact model: acting earlier never increases projected cases, no effect me
   assert.ok(withResponse.total < none.total);
   assert.equal(withResponse.series[10], none.series[10]);
 });
+
+test('public advisory never states a 3-day total or ratio that the dashboard hides', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { route } = await import('../src/core/router.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'aws' });
+  let checkedHidden = 0, checkedShown = 0;
+  for (const day of [30, 36, 44, 52]) {
+    await svc.setDay(day);
+    const st = await svc.state(day, { privileged: false });
+    for (const w of st.wards) for (const [s, sc] of Object.entries(w.scores)) {
+      if (sc.level === 'normal') continue;
+      const r = await route(svc, 'GET', '/api/advice', { ward: w.id, syndrome: s, day: String(day) }, {}, {});
+      assert.equal(r.status, 200);
+      if (sc.recent == null) {
+        assert.ok(!/bills against about/.test(r.body.text));
+        assert.ok(/well above the normal level/.test(r.body.text));
+        const exact = await svc.advice(w.id, s, day, undefined, { exact: true });
+        assert.ok(/bills against about/.test(exact.text));
+        checkedHidden++;
+      } else {
+        assert.ok(r.body.text.includes(`${sc.recent} bills`));
+        checkedShown++;
+      }
+    }
+  }
+  assert.ok(checkedHidden >= 2 && checkedShown >= 2);
+});

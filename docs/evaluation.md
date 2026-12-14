@@ -1,6 +1,6 @@
 # Evaluation report
 
-Generated 2026-12-13 at commit 8fd9512 plus uncommitted changes. Tuning seeds 1 to 15, development seeds 16 to 45 (used while designing the detector), selection seeds 101 to 145 (used once to choose the detector family), final test seeds 301 to 345. False-alarm budget 1 per season. All results are from the simulator in backend/src/core/simulate.mjs. Re-run with `node scripts/evidence.mjs`.
+Generated 2026-12-14 at commit 2959914 plus uncommitted changes. Tuning seeds 1 to 15, development seeds 16 to 45 (used while designing the detector), selection seeds 101 to 145 (used once to choose the detector family), final test seeds 301 to 345. False-alarm budget 1 per season. All results are from the simulator in backend/src/core/simulate.mjs. Re-run with `node scripts/evidence.mjs`.
 
 ## Benchmark on the shipped (Poisson) noise
 

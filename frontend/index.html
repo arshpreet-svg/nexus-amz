@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Aushadh Radar</title>
-<meta name="description" content="Outbreak early warning for Mumbai from chemist bills. Spots dengue, diarrhoea and leptospirosis clusters days before hospital reports.">
+<meta name="description" content="Outbreak early warning for Mumbai from chemist bills. In a simulated monsoon season it flags dengue, diarrhoea and leptospirosis clusters days before simulated hospital reports.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a7a48'/%3E%3Cpath d='M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,7 +35,7 @@
       </div>
     </div>
     <div class="kpis">
-      <div class="kpi lead"><b id="kLead">–</b><span>average early warning before hospital reports</span></div>
+      <div class="kpi lead"><b id="kLead">–</b><span>average early warning before simulated hospital reports</span></div>
       <div class="kpi"><b id="kActive">–</b><span>active alerts</span></div>
       <div class="kpi"><b id="kBills">–</b><span>chemist bills analysed</span></div>
       <div class="kpi"><b id="kWards">24</b><span>BMC wards watched</span></div>
@@ -130,13 +130,13 @@
 
 <section class="how band" aria-labelledby="howTitle">
   <div class="wrap">
-    <h2 id="howTitle" style="font-size:clamp(26px,3.4vw,38px)">People visit the chemist days before the hospital</h2>
+    <h2 id="howTitle" style="font-size:clamp(26px,3.4vw,38px)">Many people visit the chemist before the hospital</h2>
     <p class="muted" style="max-width:68ch;margin-top:8px">During an outbreak, families first buy ORS, paracetamol or papaya-leaf tablets over the counter. Official reports only arrive after hospital visits, lab tests and weekly paperwork. Aushadh Radar reads that early signal.</p>
     <ol class="steps">
       <li><b>Chemist uploads a bill</b><p>A photo or typed list. Amazon Textract reads it; the photo is never stored.</p></li>
       <li><b>Medicines become symptom groups</b><p>A dictionary of Indian brands plus Claude on Amazon Bedrock maps each medicine to a group like gastro or dengue.</p></li>
       <li><b>Statistics spot the jump</b><p>Each ward is compared with its own last 14 days, and small excesses add up day by day (a CUSUM). The group's share of all bills must rise too, so more reporting is not mistaken for disease.</p></li>
-      <li><b>The ward team is told</b><p>Amazon SNS sends the alert with an advisory of first actions, days before hospital numbers rise.</p></li>
+      <li><b>The ward team is told</b><p>Amazon SNS sends the alert with an advisory of first actions. In our simulation this is about a week before hospital numbers rise.</p></li>
     </ol>
     <div class="proof" id="proof"></div>
     <details class="reveal" id="revealBox">

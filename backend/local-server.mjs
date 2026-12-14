@@ -23,7 +23,9 @@ http.createServer(async (req, res) => {
     res.writeHead(out.status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(out.body));
     return;
   }
-  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '') || 'index.html';
+  let decoded;
+  try { decoded = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end('Bad request'); return; }
+  const rel = normalize(decoded).replace(/^([/\\])+/, '') || 'index.html';
   const file = resolve(join(ROOT, rel));
   if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
   try {
