@@ -98,7 +98,7 @@ function renderMap() {
   map.querySelectorAll('.tile').forEach(t => t.remove());
   for (const w of S.wards) {
     const info = tileInfo(w);
-    const lv = info.level === 'normal' ? '' : `${LEVEL_NAME[info.level]} · ${synShort(info.syndrome)} ×${info.ratio}`;
+    const lv = info.level === 'normal' ? '' : `${LEVEL_NAME[info.level]} · ${synShort(info.syndrome)}${info.ratio == null ? '' : ` ×${info.ratio}`}`;
     const t = el('button', {
       type: 'button', class: `tile ${info.level}${w.id === sel.ward ? ' sel' : ''}${info.level === 'high' ? ' pulse' : ''}`,
       style: `grid-column:${w.col + 1};grid-row:${w.row + 1}`,
@@ -139,13 +139,14 @@ function renderAlerts() {
       ? el('span', { class: 'lead-tag', text: `Hospital reports flagged it ${fmtIso(e.officialDate)}: ${e.lead} day${e.lead === 1 ? '' : 's'} later` })
       : el('span', { text: 'Hospital reports: not flagged yet' });
     const ratio = e.active ? w.scores[e.syndrome].ratio : e.peakRatio;
+    const ratioText = ratio == null ? 'hidden' : `×${ratio}`;
     box.append(el('button', {
       type: 'button', class: 'alert-row' + (sel.ward === e.ward && sel.syndrome === e.syndrome ? ' sel' : ''),
       onclick: () => { follow = false; sel = { ward: e.ward, syndrome: e.syndrome }; render(); }
     },
       el('span', { class: `pill ${level}`, text: pillText }),
       el('span', {}, el('b', { text: `${synLabel(e.syndrome)} · ${e.ward} ${w.name}` }), el('small', { text: `${e.stage === 'signal' ? 'Early signal, not yet confirmed' : e.confirmedBy === 'prescriptions' ? 'Confirmed by prescription sales' : 'Confirmed by hospital reports'}: radar alert ${fmtIso(e.onsetDate)}. ` }, hosp)),
-      el('span', { class: 'ratio', text: `×${ratio}` })
+      el('span', { class: 'ratio', text: ratioText })
     ));
   }
   if (watches.length) {
@@ -175,10 +176,10 @@ function renderDetail() {
   $('privacyNote').textContent = pv && pv.hiddenCells ? `Daily counts below ${pv.minCell} are hidden to protect privacy and left as gaps in the line. The detector still uses the true counts.` : '';
   const facts = $('facts');
   facts.replaceChildren(
-    el('div', {}, el('b', { text: `${sc.recent}` }), 'bills in last 3 days'),
-    el('div', {}, el('b', { text: `${sc.expected}` }), 'expected normally'),
-    el('div', {}, el('b', { text: `×${sc.ratio}` }), 'compared with normal'),
-    el('div', {}, el('b', { text: `×${sc.shareRatio}` }), 'share of all bills')
+    el('div', {}, el('b', { text: sc.recent == null ? `under ${S.privacy.minCell}` : `${sc.recent}` }), 'bills in last 3 days'),
+    el('div', {}, el('b', { text: `about ${sc.expected}` }), 'expected normally'),
+    el('div', {}, el('b', { text: sc.ratio == null ? 'hidden' : `×${sc.ratio}` }), 'compared with normal'),
+    el('div', {}, el('b', { text: sc.shareRatio == null ? 'hidden' : `×${sc.shareRatio}` }), 'share of all bills')
   );
   renderAdvisory(sc, ev);
 }
@@ -342,7 +343,8 @@ function renderFeed() {
   const box = $('feed');
   box.replaceChildren();
   if (!S.recentBills.length) {
-    box.append(el('p', { class: 'muted', text: 'No bills reported yet in this replay. Try the form, or use a sample bill.' }));
+    const live = !S.privacy || S.privacy.liveFeed !== false;
+    box.append(el('p', { class: 'muted', text: live ? 'No bills reported yet in this replay. Try the form, or use a sample bill.' : 'The live bill feed is shown to the demo operator only, to protect privacy.' }));
     return;
   }
   for (const b of S.recentBills) {

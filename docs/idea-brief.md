@@ -36,7 +36,7 @@ Across 45 held-out simulated seasons (135 hidden outbreaks):
 
 - **Earlier action saves lives.** A week's head start on a dengue or cholera cluster means fogging, clean water and hospital beds arrive before the peak, not after.
 - **It costs almost nothing.** The bills already exist, and the whole system runs serverless on AWS for a few paise per bill.
-- **Privacy is built in.** No patient names, phone numbers or bill photos are stored. Only ward, day and medicine group are kept.
+- **Privacy by design.** No patient names, phone numbers or bill photos are stored. Only ward, day and medicine group are kept, and small daily counts are hidden in what the API publishes.
 - **It scales.** Any Indian city with municipal wards and chemists can use it. The same pipeline can watch for antibiotic misuse, heat illness or new disease patterns.
 
 ## Who uses it

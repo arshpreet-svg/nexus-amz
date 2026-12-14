@@ -6,8 +6,8 @@ export async function route(svc, method, path, query = {}, body = {}, ctx = {}) 
   try {
     const p = path.replace(/\/+$/, '');
     if (method === 'GET' && p === '/api/health') { const st = await svc.state(); return ok({ ok: true, mode: st.mode, simLocked: ctx.simAllowed === false, ...st.services }); }
-    if (p.startsWith('/api/sim/') && ctx.simAllowed === false) return { status: 403, body: { error: 'Simulation controls are locked on the shared demo.' } };
-    if (method === 'GET' && p === '/api/state') return ok(await svc.state(num(query.day)));
+    if ((p.startsWith('/api/sim/') || p === '/api/labels') && ctx.simAllowed === false) return { status: 403, body: { error: 'Simulation controls are locked on the shared demo.' } };
+    if (method === 'GET' && p === '/api/state') return ok(await svc.state(num(query.day), { privileged: ctx.simAllowed !== false }));
     if (method === 'POST' && p === '/api/bills') return ok(await svc.addBill(body || {}, { trusted: ctx.chemistTrusted !== false }));
     if (method === 'POST' && p === '/api/sim/reset') { await svc.reset(); return ok(await svc.state()); }
     if (method === 'POST' && p === '/api/sim/advance') return ok(await svc.advance());

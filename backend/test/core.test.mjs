@@ -77,7 +77,7 @@ test('service: advance days, notify once per alert episode, add bills', async ()
 
   const bill = await svc.addBill({ ward: 'K/E', text: 'Caripill\nDolo 650\nApollo Pharmacy' });
   assert.deepEqual(bill.syndromes.sort(), ['dengue', 'fever']);
-  const st2 = await svc.state();
+  const st2 = await svc.state(undefined, { privileged: true });
   assert.equal(st2.recentBills[0].ward, 'K/E');
   assert.ok(!JSON.stringify(st2.recentBills).includes('Apollo'), 'raw bill text must not be stored');
 });

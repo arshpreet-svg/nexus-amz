@@ -1,5 +1,5 @@
 import { generateSeason, hospitalCases, SEASON, dayToDate, prettyDate, OUTBREAKS, VOLUME_JUMPS, HOSPITAL_DELAY } from './simulate.mjs';
-import { suppressSmall, MIN_CELL } from './privacy.mjs';
+import { suppressSmall, MIN_CELL, publicTotals, publicWards, TOTAL_STEP } from './privacy.mjs';
 import { wardMultipliers } from './feedback.mjs';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.mjs';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.mjs';
@@ -76,7 +76,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return out;
   }
 
-  async function state(dayParam) {
+  async function state(dayParam, opts = {}) {
+    const privileged = opts.privileged ?? mode !== 'aws';
     const meta = await getMeta();
     const asked = Number.isFinite(dayParam) ? dayParam : meta.currentDay;
     const day = clampDay(Math.min(asked, meta.currentDay));
@@ -91,12 +92,12 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       day, date: dayToDate(day), currentDay: meta.currentDay, currentDate: dayToDate(meta.currentDay),
       firstDay: SEASON.firstPlayableDay, maxDay: SEASON.days - 1, startDate: SEASON.startDate,
       syndromes: SYNDROMES, levels: LEVELS,
-      wards: WARDS.map(w => ({ ...w, top: R.wardTop[w.id], scores: R.levels[w.id] })),
+      wards: publicWards(WARDS.map(w => ({ ...w, top: R.wardTop[w.id], scores: R.levels[w.id] })), R.counts, day),
       events: R.events.map(e => ({
-        ...e, onsetDate: dayToDate(e.onset), officialDate: e.official == null ? null : dayToDate(e.official)
+        ...e, peakRatio: e.peakRatio == null ? e.peakRatio : +e.peakRatio.toFixed(1), onsetDate: dayToDate(e.onset), officialDate: e.official == null ? null : dayToDate(e.official)
       })),
-      counts: shown.counts, totals: R.totals, hospital: hospitalMatrix(day),
-      privacy: { minCell: MIN_CELL, hiddenCells: shown.hidden },
+      counts: shown.counts, totals: publicTotals(R.totals), hospital: hospitalMatrix(day),
+      privacy: { minCell: MIN_CELL, hiddenCells: shown.hidden, totalsRoundedTo: TOTAL_STEP, derivedFieldsMasked: true, liveFeed: privileged },
       feedback: { labels: Object.fromEntries((store.getLabels ? await store.getLabels(meta.runId) : []).map(l => [`${l.ward}|${l.syndrome}|${l.onset}`, l.verdict])), thresholdScale: R.adjust || {} },
       stats: {
         billsAnalysed: bills, wardsMonitored: WARDS.length, activeAlerts: active.length, signalOnly: active.filter(e => e.stage === 'signal').length, confirmedAlerts: active.filter(e => e.stage === 'confirmed').length,
@@ -104,7 +105,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
         confirmedByHospitals: leads.length
       },
       method: { detector: 'cusum', window: WINDOW, baselineDays: BASELINE_DAYS, cusumH: CUSUM_H, cusumK: CUSUM_K, thresholds: DEFAULT_THRESHOLDS, hospitalDelayDays: HOSPITAL_DELAY },
-      recentBills: await store.recentBills(8),
+      recentBills: privileged ? await store.recentBills(8) : [],
       services: { ocr: !!ocr, ai: !!ai, notify: !!notify }
     };
   }

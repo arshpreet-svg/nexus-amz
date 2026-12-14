@@ -30,7 +30,7 @@ Do not say "7.5 days" or "90 of 90". Those were the old numbers. Say "about a we
 - **Why not just use Google Trends or hospital data?** Hospital data lags by design. Chemist sales are the earliest signal we can get from a city-wide, already-digitised source.
 - **What stops a new chemist joining from causing a false alarm?** The share-of-bills gate. Without it, false alarms from the reporting jump rise sharply (see the evidence tables).
 - **Noise on real data?** The threshold calibrates from outbreak-free history without labels. Under heavy noise it keeps false alarms near one per season. Under severe noise it still finds about 89%.
-- **Privacy?** No names or phone numbers. Photos are not stored. The API hides daily counts under 5.
+- **Privacy?** No names or phone numbers. Photos are not stored. The API hides daily counts of 1 to 4 and every figure derived from them; totals are rounded to 5. It is suppression, not differential privacy.
 - **Cost?** Pay-per-request DynamoDB, Lambda and API Gateway. Idle cost is close to zero.
 - **How would the lead time hold up?** It is mostly the hospital delay we assume. Published reviews find drug sales rising before clinical data (Pivette et al., 2014) but we have not matched their lead times to Mumbai, so we show the sensitivity from 3 to 10 days.
 

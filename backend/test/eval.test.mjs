@@ -212,7 +212,7 @@ test('bills without a valid chemist code are stored but held apart and never cou
   const held = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral' }, { chemistTrusted: false });
   assert.equal(held.status, 200);
   assert.equal(held.body.held, true);
-  const mid = await svc.state();
+  const mid = await svc.state(undefined, { privileged: true });
   assert.equal(mid.stats.billsAnalysed, before);
   assert.equal(mid.recentBills[0].held, true);
   const ok = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral\nORS' }, { chemistTrusted: true });
@@ -333,4 +333,54 @@ test('spatial scan finds a cluster that no single ward shows and has a stable ad
   for (const w of ['H/E', ...NEIGHBOURS['H/E']]) for (let d = 36; d < 40; d++) by[w][d] = 13;
   const r = scanDay(by, 39);
   assert.ok(r.llr > 0 && ['H/E', ...NEIGHBOURS['H/E']].includes(r.center));
+});
+
+test('public state never exposes a small count or a figure that reveals one', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { generateSeason, SEASON } = await import('../src/core/simulate.mjs');
+  const { buildMatrix } = await import('../src/core/detect.mjs');
+  const { WARD_IDS } = await import('../src/core/wards.mjs');
+  const { SYNDROME_IDS } = await import('../src/core/medicines.mjs');
+  const { MIN_CELL, TOTAL_STEP } = await import('../src/core/privacy.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'aws' });
+  const truth = buildMatrix(generateSeason({ seed: SEASON.seed }), SEASON.days - 1);
+  const small = v => v > 0 && v < MIN_CELL;
+  let checkedHidden = 0, maskedRecent = 0;
+  for (const day of [20, 30, 36, 44, 52, 59]) {
+    await svc.setDay(day);
+    const st = await svc.state(day, { privileged: false });
+    assert.deepEqual(st.recentBills, []);
+    for (const w of WARD_IDS) {
+      for (const total of st.totals[w]) assert.equal(total % TOTAL_STEP, 0);
+      for (const s of SYNDROME_IDS) {
+        const cells = truth.counts[w][s], sc = st.wards.find(x => x.id === w).scores[s];
+        for (let d = 0; d <= day; d++) if (small(cells[d])) assert.equal(st.counts[w][s][d], null);
+        if (small(cells[day])) { assert.equal(sc.x, null); checkedHidden++; }
+        const win = cells.slice(day - 2, day + 1);
+        if (win.some(small)) { assert.equal(sc.recent, null); assert.equal(sc.ratio, null); assert.equal(sc.shareRatio, null); maskedRecent++; }
+        else assert.equal(sc.recent, win.reduce((a, b) => a + b, 0));
+        assert.ok(Number.isInteger(sc.expected));
+        const visibleOthers = win.filter(v => !small(v));
+        if (sc.recent != null) assert.equal(visibleOthers.length, 3);
+      }
+    }
+  }
+  assert.ok(checkedHidden > 0 && maskedRecent > 0);
+});
+
+test('operator view keeps the live bill feed, and labelling is locked when the demo key is required', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { route } = await import('../src/core/router.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'aws' });
+  await svc.addBill({ ward: 'A', text: 'Dolo 650' });
+  const op = await svc.state(undefined, { privileged: true });
+  const pub = await svc.state(undefined, { privileged: false });
+  assert.equal(op.recentBills.length, 1);
+  assert.equal(pub.recentBills.length, 0);
+  const locked = await route(svc, 'POST', '/api/labels', {}, { ward: 'A', syndrome: 'gastro', onset: 1, verdict: 'false' }, { simAllowed: false });
+  assert.equal(locked.status, 403);
+  const st = await route(svc, 'GET', '/api/state', {}, {}, { simAllowed: false });
+  assert.equal(st.body.recentBills.length, 0);
 });

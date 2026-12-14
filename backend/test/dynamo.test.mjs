@@ -71,7 +71,7 @@ test('full service runs on the DynamoDB store', async () => {
   assert.equal(st.day, SEASON.firstPlayableDay);
   await svc.setDay(40);
   await svc.addBill({ ward: 'M/E', text: 'Electral\nO2 Tab' });
-  const st2 = await svc.state();
+  const st2 = await svc.state(undefined, { privileged: true });
   assert.equal(st2.day, 40);
   assert.equal(st2.recentBills.length, 1);
   assert.deepEqual(st2.recentBills[0].syndromes, ['gastro']);
