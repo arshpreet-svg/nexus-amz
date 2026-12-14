@@ -15,6 +15,8 @@ Each item from the plan, what exists, and what is still missing. Everything here
 | I | Passive capture | Not started | Nothing to build yet | Conversations with billing-software vendors and chemist associations |
 | J | Equity layer | Not started | Nothing to build yet | BMC dispensary-level data and permission to use it |
 
+Real-noise check: `docs/real-sales-check.md` runs the detector on six years of daily sales from one real pharmacy (public Kaggle set, not Mumbai, no outbreak labels).
+
 ## Why H, I and J are not code
 
 A fusion score fitted on one month of rainfall and search data would be decoration, and the evaluation plan says to remove each stream in turn on real history. Items I and J are conversations with outside parties.
