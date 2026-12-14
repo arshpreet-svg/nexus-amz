@@ -14,7 +14,7 @@ Aushadh Radar reads that early signal. Chemists upload a bill (photo or typed). 
 | False alarms per season, across 24 wards × 6 symptom groups | **0.6** |
 | Heavy simulated noise (overdispersion, demand swings, reporting gaps), threshold calibrated from outbreak-free history | **133 / 135** at 0.84 false alarms per season; the earlier z-score detector found 100 / 135 at the same budget |
 
-**These numbers come from our own simulator, not from real chemist or hospital data.** The lead over hospitals mostly reflects the hospital delay we assumed. Full tables, seeds and limitations: [docs/evaluation.md](docs/evaluation.md) and the Evidence section of the dashboard.
+**These numbers come from our own simulator, not from real chemist or hospital data.** The only real data so far is an exploratory June to July comparison (search interest, rainfall, BMC counts) in the Evidence section. The lead over hospitals mostly reflects the hospital delay we assumed. Full tables, seeds and limitations: [docs/evaluation.md](docs/evaluation.md) and the Evidence section of the dashboard.
 
 > The dashboard replays one **simulated** season (the detector is never told where the outbreaks are). Bills reported through the chemist portal are real inputs and are counted live.
 
@@ -71,7 +71,7 @@ The detector is plain, explainable statistics: a health officer can see exactly 
 ```bash
 cd backend
 npm install
-npm test             # 32 tests: dictionary, detector, evaluation harness, alerts, storage, fallbacks
+npm test             # 37 tests: dictionary, detector, evaluation harness, alerts, storage, fallbacks
 node ../scripts/evidence.mjs   # regenerate frontend/evidence.json and docs/evaluation.md (about 90 s)
 npm run local        # http://localhost:8080
 ```
@@ -103,5 +103,5 @@ backend/test/          unit and integration tests
 frontend/              dashboard and chemist portal (plain HTML/CSS/JS, no build step)
 infra/template.yaml    AWS SAM / CloudFormation template
 scripts/               deploy, validate, sync shared core into the website
-docs/                  idea brief, build summary, evaluation tables, demo runbook
+docs/                  idea brief, build summary, evaluation tables, experiments (phase4.md), demo runbook
 ```

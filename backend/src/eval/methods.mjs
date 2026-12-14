@@ -113,6 +113,7 @@ function farringtonSeries(xs, t) {
 }
 
 export const METHODS = [
+  { id: 'cusum-nb', label: 'CUSUM with pooled negative-binomial dispersion (experimental)', short: 'CUSUM + NB dispersion', grid: CUSUM_GRID, core: true, nb: true },
   { id: 'cusum', label: 'Radar v2: CUSUM with ratio and share gates (shipped)', short: 'Radar v2 (CUSUM)', grid: CUSUM_GRID, shipped: CUSUM_H, core: true },
   { id: 'radar', label: 'Radar v1: 3-day z-score with ratio and share gates (previous release)', short: 'Radar v1 (z-score)', grid: [2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 10, 12], shipped: 5 },
   { id: 'radar-p', label: 'Radar v1 with graded persistence', short: 'Radar v1 + persistence', grid: [2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 10, 12], persist: true },
@@ -153,6 +154,7 @@ function levelFor(stat, ratio, share, recent, thr, minCount) {
 
 export function buildDetector(method, theta, gates = true, minCount = 10) {
   const thr = thresholds(theta, gates);
+  if (method.nb) return (xs, totals, t) => cusumSeries(xs, totals, t, minCount, thr, undefined, method.phi ?? 0);
   if (method.core) return (xs, totals, t) => cusumSeries(xs, totals, t, minCount, thr);
   if (method.id === 'radar' || method.persist) {
     const rthr = thresholds(theta, gates, !!method.persist);

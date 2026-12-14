@@ -1,0 +1,81 @@
+{
+  "retrieved": "2026-12-14",
+  "status": "exploratory, not a validation, nothing was tuned to it",
+  "bmc": {
+    "source": "Deccan Herald, 4 Aug 2026, citing June and July figures collated by the BMC",
+    "url": "https://www.deccanherald.com/amp/story/india/maharashtra/rise-in-malaria-cases-by-111-in-mumbai-amid-heavy-rains-bmc-launches-zero-mosquito-breeding-campaign-4098617",
+    "june": {
+      "dengue": 266,
+      "gastroenteritis": 603,
+      "malaria": 655,
+      "leptospirosis": 33
+    },
+    "july": {
+      "dengue": 466,
+      "gastroenteritis": 851,
+      "malaria": 1380,
+      "leptospirosis": 78
+    }
+  },
+  "trends": {
+    "source": "Google Trends, Maharashtra, web search, daily values 1 Apr to 15 Sep 2026, scaled 0 to 100 per query",
+    "monthlyMean": {
+      "dengue": {
+        "Apr": 11.4,
+        "May": 11.8,
+        "Jun": 20.7,
+        "Jul": 40.9,
+        "Aug": 73.2
+      },
+      "ORS": {
+        "Apr": 62.6,
+        "May": 65.2,
+        "Jun": 60.3,
+        "Jul": 52.2,
+        "Aug": 57.2
+      }
+    },
+    "tooSparse": [
+      "dengue symptoms",
+      "papaya leaf tablet"
+    ]
+  },
+  "readout": [
+    {
+      "pair": "Search interest in \"dengue\" against BMC dengue cases",
+      "signal": "Google Trends",
+      "signalRatio": 1.98,
+      "bmc": 1.75,
+      "note": "Both roughly doubled from June to July."
+    },
+    {
+      "pair": "Search interest in \"ORS\" against BMC gastroenteritis cases",
+      "signal": "Google Trends",
+      "signalRatio": 0.87,
+      "bmc": 1.41,
+      "note": "Search interest did not follow the rise. \"ORS\" is also an everyday abbreviation, so it is a weak proxy for sales."
+    },
+    {
+      "pair": "Monthly rainfall against BMC leptospirosis cases",
+      "signal": "Rainfall",
+      "signalRatio": 4.8,
+      "bmc": 2.36,
+      "note": "July had six days above 64.5 mm and the rise in cases followed. One month cannot show how many days later cases rise."
+    }
+  ],
+  "rainfall": {
+    "source": "Open-Meteo historical archive (reanalysis-based, not IMD rain gauges), Mumbai city centre, daily precipitation",
+    "monthlyTotalMm": {
+      "May": 17,
+      "Jun": 246,
+      "Jul": 1181,
+      "Aug": 310
+    },
+    "heavyDays": {
+      "Jun": 0,
+      "Jul": 6,
+      "Aug": 0
+    },
+    "heavyThresholdMm": 64.5
+  }
+}

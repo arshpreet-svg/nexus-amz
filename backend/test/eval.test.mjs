@@ -254,3 +254,83 @@ test('prescription channel: derived without changing counts, and confirms only g
     if (RX_SHARE[e.syndrome] === 0) assert.equal(e.rxOnset, null);
   }
 });
+
+test('officer feedback: no labels leaves the detector untouched, false labels raise a ward threshold, real labels lower it slightly', async () => {
+  const { multiplierFor, wardMultipliers, MAX_MULT, MIN_MULT } = await import('../src/core/feedback.mjs');
+  assert.equal(multiplierFor(0, 0), 1);
+  assert.ok(multiplierFor(0, 3) > 1 && multiplierFor(0, 3) <= MAX_MULT);
+  assert.equal(multiplierFor(0, 100), MAX_MULT);
+  assert.ok(multiplierFor(8, 0) < 1 && multiplierFor(8, 0) >= MIN_MULT);
+  assert.deepEqual(wardMultipliers([]), {});
+  const m = wardMultipliers([{ ward: 'A', verdict: 'false' }, { ward: 'A', verdict: 'false' }, { ward: 'B', verdict: 'real' }]);
+  assert.ok(m.A > 1 && m.B < 1);
+
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { route } = await import('../src/core/router.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  await svc.setDay(40);
+  const base = await svc.state();
+  assert.deepEqual(base.feedback.thresholdScale, {});
+  const ev = base.events[0];
+  assert.ok(ev);
+  assert.equal((await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict: 'maybe' })).status, 400);
+  assert.equal((await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: 9999, verdict: 'real' })).status, 404);
+  const done = await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict: 'real' });
+  assert.equal(done.status, 200);
+  assert.equal(done.body.feedback.labels[`${ev.ward}|${ev.syndrome}|${ev.onset}`], 'real');
+  assert.ok(done.body.feedback.thresholdScale[ev.ward] < 1);
+  await svc.reset();
+  assert.deepEqual((await svc.state()).feedback.labels, {});
+});
+
+test('basket co-occurrence counters store symptom-group pairs only, never medicine names', async () => {
+  const { createService, pairKeys } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  assert.deepEqual(pairKeys(['gastro', 'fever', 'gastro']), ['fever_gastro']);
+  assert.deepEqual(pairKeys(['gastro']), []);
+  const store = createMemoryStore();
+  const svc = createService({ store, log: { error() {}, warn() {}, info() {} }, mode: 'local' });
+  await svc.addBill({ ward: 'A', text: 'Dolo 650\nElectral' });
+  const days = await store.getDays();
+  const today = days.find(d => d.ward === 'A' && d.p && d.p.fever_gastro);
+  assert.equal(today.p.fever_gastro, 1);
+  assert.ok(!JSON.stringify(days.filter(d => d.p)).toLowerCase().includes('dolo'));
+});
+
+test('rainfall hook is off without data and lowers the leptospirosis threshold only after a heavy-rain day', async () => {
+  const { rainScale, heavyRainDays, HEAVY_MM, BOOST_SCALE, BOOST_DAYS } = await import('../src/core/rainfall.mjs');
+  assert.equal(rainScale(null, 20), 1);
+  const rain = new Array(40).fill(2);
+  rain[20] = HEAVY_MM + 10;
+  assert.deepEqual(heavyRainDays(rain), [20]);
+  assert.equal(rainScale(rain, 19), 1);
+  assert.equal(rainScale(rain, 20), BOOST_SCALE);
+  assert.equal(rainScale(rain, 20 + BOOST_DAYS), BOOST_SCALE);
+  assert.equal(rainScale(rain, 20 + BOOST_DAYS + 1), 1);
+});
+
+test('nowcast learns a lag and returns ordered intervals, and abstains without a relationship', async () => {
+  const { nowcast } = await import('../src/core/nowcast.mjs');
+  const n = 60, chem = Array.from({ length: n }, (_, i) => 10 + (i > 20 && i < 45 ? (i - 20) * 2 : 0));
+  const hosp = Array.from({ length: n }, (_, i) => 3 + (i >= 7 ? Math.max(0, (chem[i - 7] - 10)) * 0.45 : 0));
+  const nc = nowcast(chem, hosp, 40, 3);
+  assert.ok(nc);
+  assert.ok(Math.abs(nc.lag - 7) <= 2);
+  for (const f of nc.forecasts) assert.ok(f.low <= f.pred && f.pred <= f.high);
+  const flat = new Array(n).fill(5);
+  assert.equal(nowcast(flat, flat, 40, 3), null);
+});
+
+test('spatial scan finds a cluster that no single ward shows and has a stable adjacency', async () => {
+  const { NEIGHBOURS, poissonLlr, scanDay } = await import('../src/core/spatial.mjs');
+  assert.ok(NEIGHBOURS['H/E'].includes('K/E') && !NEIGHBOURS['H/E'].includes('H/E'));
+  for (const [w, ns] of Object.entries(NEIGHBOURS)) for (const o of ns) assert.ok(NEIGHBOURS[o].includes(w));
+  assert.equal(poissonLlr(5, 10), 0);
+  assert.ok(poissonLlr(30, 10) > poissonLlr(20, 10));
+  const { WARD_IDS } = await import('../src/core/wards.mjs');
+  const by = Object.fromEntries(WARD_IDS.map(w => [w, new Array(40).fill(10)]));
+  for (const w of ['H/E', ...NEIGHBOURS['H/E']]) for (let d = 36; d < 40; d++) by[w][d] = 13;
+  const r = scanDay(by, 39);
+  assert.ok(r.llr > 0 && ['H/E', ...NEIGHBOURS['H/E']].includes(r.center));
+});

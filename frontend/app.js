@@ -170,6 +170,7 @@ function renderDetail() {
   $('detailSub').textContent = `${synLabel(sel.syndrome)}: ${LEVEL_NAME[sc.level].toLowerCase()}. ` +
     (ev ? `Radar alert on ${fmtIso(ev.onsetDate)}` + (ev.official != null ? `, hospital reports flagged it ${ev.lead} days later.` : ', not yet visible in hospital reports.') : 'No alert for this group in this ward.');
   drawChart(ev);
+  renderFeedback(ev);
   const pv = S.privacy;
   $('privacyNote').textContent = pv && pv.hiddenCells ? `Daily counts below ${pv.minCell} are hidden to protect privacy and left as gaps in the line. The detector still uses the true counts.` : '';
   const facts = $('facts');
@@ -310,6 +311,27 @@ chartEl.addEventListener('pointermove', e => {
   drawChart(ev, e.clientX - chartEl.getBoundingClientRect().left);
 });
 chartEl.addEventListener('pointerleave', () => { $('tip').hidden = true; if (S) renderDetailChartOnly(); });
+function renderFeedback(ev) {
+  const bar = $('feedbackBar');
+  if (!ev) { bar.hidden = true; return; }
+  const key = `${ev.ward}|${ev.syndrome}|${ev.onset}`;
+  const given = S.feedback && S.feedback.labels ? S.feedback.labels[key] : null;
+  const scale = S.feedback && S.feedback.thresholdScale ? S.feedback.thresholdScale[ev.ward] : null;
+  const send = verdict => async () => {
+    try {
+      applyState(await api('POST', '/api/labels', { body: { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict } }));
+      toast(verdict === 'false' ? 'Marked as a false alarm. This ward will need a little more evidence before alerting.' : 'Marked as a real outbreak. Thank you.');
+    } catch (err) { toast(err.message); }
+  };
+  bar.hidden = false;
+  bar.replaceChildren(
+    el('span', { class: 'muted', text: 'Ward officer feedback:' }),
+    el('button', { type: 'button', class: 'btn', 'aria-pressed': String(given === 'real'), onclick: send('real'), text: 'Real outbreak' }),
+    el('button', { type: 'button', class: 'btn', 'aria-pressed': String(given === 'false'), onclick: send('false'), text: 'False alarm' }),
+    scale ? el('span', { class: 'note', text: `Threshold for ward ${ev.ward} is now ×${scale} of the standard setting, learned from officer feedback.` }) : null
+  );
+}
+
 function renderDetailChartOnly() {
   const ev = S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome && x.active) || S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome);
   drawChart(ev);

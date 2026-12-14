@@ -1,11 +1,19 @@
 import { generateSeason, hospitalCases, SEASON, dayToDate, prettyDate, OUTBREAKS, VOLUME_JUMPS, HOSPITAL_DELAY } from './simulate.js';
 import { suppressSmall, MIN_CELL } from './privacy.js';
-import { analyze, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.js';
+import { wardMultipliers } from './feedback.js';
+import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.js';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.js';
 import { WARDS, WARD_IDS, wardById } from './wards.js';
 import { templateAdvice } from './advice.js';
 
 const DEDUPE_MS = 10_000;
+
+export function pairKeys(syndromes) {
+  const ids = [...new Set(syndromes)].sort();
+  const out = [];
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) out.push(`${ids[i]}_${ids[j]}`);
+  return out;
+}
 
 function fnv(str) {
   let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
@@ -37,9 +45,22 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return (await store.getMeta()) || reset();
   }
 
+  async function adjustments(runId) {
+    return store.getLabels ? wardMultipliers(await store.getLabels(runId)) : {};
+  }
+
+  function detectorFor(mult) {
+    if (!Object.keys(mult).length) return defaultDetector;
+    return (xs, totals, t, w) => (mult[w] ? cusumSeries(xs, totals, t, 10, thresholds(CUSUM_H * mult[w], true)) : defaultDetector(xs, totals, t));
+  }
+
   async function compute(day) {
+    const meta = await getMeta();
+    const mult = await adjustments(meta.runId);
     const items = await store.getDays();
-    return analyze(items, day, hospitalCases);
+    const R = analyze(items, day, hospitalCases, detectorFor(mult));
+    R.adjust = mult;
+    return R;
   }
 
   function hospitalMatrix(day) {
@@ -76,6 +97,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       })),
       counts: shown.counts, totals: R.totals, hospital: hospitalMatrix(day),
       privacy: { minCell: MIN_CELL, hiddenCells: shown.hidden },
+      feedback: { labels: Object.fromEntries((store.getLabels ? await store.getLabels(meta.runId) : []).map(l => [`${l.ward}|${l.syndrome}|${l.onset}`, l.verdict])), thresholdScale: R.adjust || {} },
       stats: {
         billsAnalysed: bills, wardsMonitored: WARDS.length, activeAlerts: active.length, signalOnly: active.filter(e => e.stage === 'signal').length, confirmedAlerts: active.filter(e => e.stage === 'confirmed').length,
         avgLeadDays: leads.length ? +(leads.reduce((a, b) => a + b, 0) / leads.length).toFixed(1) : null,
@@ -115,6 +137,18 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       }
     }
     return sent;
+  }
+
+  async function label({ ward, syndrome, onset, verdict }) {
+    if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
+    if (!Number.isInteger(onset)) throw new HttpError(400, 'onset must be a whole number');
+    if (verdict !== 'real' && verdict !== 'false') throw new HttpError(400, 'verdict must be real or false');
+    if (!store.putLabel) throw new HttpError(501, 'Feedback is not available on this store');
+    const meta = await getMeta();
+    const R = await compute(meta.currentDay);
+    if (!R.events.some(e => e.ward === ward && e.syndrome === syndrome && e.onset === onset)) throw new HttpError(404, 'That alert is not on the dashboard');
+    await store.putLabel({ runId: meta.runId, ward, syndrome, onset, verdict, at: new Date().toISOString() });
+    return state(meta.currentDay);
   }
 
   async function advance() {
@@ -174,7 +208,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const meta = await getMeta();
     const fingerprint = fnv(`${meta.runId}|${ward}|${Math.floor(Date.now() / DEDUPE_MS)}|${lines.map(l => l.toLowerCase().replace(/\s+/g, ' ')).sort().join('|')}`);
     if (store.claimFlag && !(await store.claimFlag(`bill|${fingerprint}`))) throw new HttpError(409, 'This bill was just submitted. Duplicates within 10 seconds are ignored.');
-    if (trusted) await store.incrementDay(ward, meta.currentDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome));
+    if (trusted) await store.incrementDay(ward, meta.currentDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome), pairKeys(syndromes));
     await store.putBill({
       at: new Date().toISOString(), ward, day: meta.currentDay, source,
       medicines: items.map(i => i.generic), syndromes, ...(trusted ? {} : { held: true })
@@ -224,5 +258,5 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     };
   }
 
-  return { reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta };
+  return { reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label };
 }

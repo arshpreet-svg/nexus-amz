@@ -33,7 +33,7 @@ export function prettyDate(day) {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-function mulberry32(a) {
+export function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);

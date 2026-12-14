@@ -12,6 +12,7 @@ export async function route(svc, method, path, query = {}, body = {}, ctx = {}) 
     if (method === 'POST' && p === '/api/sim/reset') { await svc.reset(); return ok(await svc.state()); }
     if (method === 'POST' && p === '/api/sim/advance') return ok(await svc.advance());
     if (method === 'POST' && p === '/api/sim/day') return ok(await svc.setDay(Number((body || {}).day)));
+    if (method === 'POST' && p === '/api/labels') return ok(await svc.label(body || {}));
     if (method === 'GET' && p === '/api/advice') return ok(await svc.advice(query.ward, query.syndrome, num(query.day)));
     if (method === 'GET' && p === '/api/scenario') return ok(svc.scenario());
     return { status: 404, body: { error: 'Not found' } };

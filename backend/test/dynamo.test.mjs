@@ -33,7 +33,7 @@ function fakeDynamo() {
         return { Items: page.map(r => structuredClone(r)), LastEvaluatedKey: more ? { pk, sk: page[page.length - 1].sk } : undefined };
       }
       if (name === 'UpdateCommand') {
-        assert.match(i.UpdateExpression, /^SET #w = :w, #d = :d ADD #t :one(, #[sx]\d+ :one)*$/);
+        assert.match(i.UpdateExpression, /^SET #w = :w, #d = :d ADD #t :one(, #[sxp]\d+ :one)*$/);
         const key = k(i.Key.pk, i.Key.sk);
         const row = rows.get(key) || { pk: i.Key.pk, sk: i.Key.sk };
         row.ward = i.ExpressionAttributeValues[':w']; row.day = i.ExpressionAttributeValues[':d'];

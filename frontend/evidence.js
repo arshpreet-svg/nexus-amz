@@ -145,7 +145,16 @@ function render(E) {
   $('evidence').hidden = false;
 }
 
+function renderRealCheck(R) {
+  const rows = R.readout.map(r => ({ cells: [r.pair, `\u00d7${r.signalRatio}`, `\u00d7${r.bmc}`, r.note] }));
+  $('evBody').append(el('div', { class: 'card ev-wide' },
+    el('h3', { text: 'A first look at real data: search interest and rainfall against BMC counts' }),
+    el('p', { class: 'muted ev-sub', text: `Exploratory only, retrieved ${R.retrieved}. We tuned nothing to it and it does not validate the detector. It compares the June to July change in Maharashtra search interest and Mumbai rainfall with the BMC monthly counts.` }),
+    table(['Pair', 'Signal, July over June', 'BMC, July over June', 'Reading'], rows),
+    el('p', { class: 'muted ev-sub' }, `BMC figures: `, el('a', { href: R.bmc.url, rel: 'noopener', text: 'Deccan Herald, 4 Aug 2026' }), `. Searches for "dengue symptoms" and "papaya leaf tablet" were too sparse to use. Rainfall is from a reanalysis archive, not rain gauges. Two monthly points cannot show lead time.`)));
+}
+
 fetch('evidence.json', { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : Promise.reject(new Error('missing'))))
-  .then(render)
+  .then(E => { render(E); return fetch('realcheck.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).then(R => { if (R) renderRealCheck(R); }).catch(() => {}); })
   .catch(() => { $('proof').closest('.proof')?.remove(); });

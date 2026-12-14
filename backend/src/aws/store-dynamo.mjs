@@ -66,12 +66,13 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     async getDays() {
       return (await queryAll('DAY')).map(fromItem);
     },
-    async incrementDay(ward, day, syndromes, rxSyndromes = []) {
+    async incrementDay(ward, day, syndromes, rxSyndromes = [], pairs = []) {
       const names = { '#t': 'total', '#w': 'ward', '#d': 'day' };
       const values = { ':one': 1, ':w': ward, ':d': day };
       const adds = ['#t :one'];
       syndromes.forEach((s, i) => { names['#s' + i] = 'c_' + s; adds.push(`#s${i} :one`); });
       rxSyndromes.forEach((s, i) => { names['#x' + i] = 'r_' + s; adds.push(`#x${i} :one`); });
+      pairs.forEach((k, i) => { names['#p' + i] = 'p_' + k; adds.push(`#p${i} :one`); });
       await client.send(new UpdateCommand({
         TableName: T, Key: { pk: 'DAY', sk: `${pad(day)}#${ward}` },
         UpdateExpression: `SET #w = :w, #d = :d ADD ${adds.join(', ')}`,
@@ -85,6 +86,12 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     async recentBills(n) {
       const items = await queryAll('BILL', { ScanIndexForward: false, Limit: n });
       return items.map(({ pk, sk, expiresAt, ...rest }) => rest);
+    },
+    async putLabel(l) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'LABEL', sk: `${l.runId}#${l.ward}#${l.syndrome}#${l.onset}`, ...l, expiresAt: ttl(90) } }));
+    },
+    async getLabels(runId) {
+      return (await queryAll('LABEL')).filter(i => i.runId === runId).map(({ pk, sk, expiresAt, ...rest }) => rest);
     },
     async hasFlag(k) {
       const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'FLAG', sk: k } }));

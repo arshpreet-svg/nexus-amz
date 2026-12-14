@@ -83,7 +83,7 @@ export const CUSUM_H = 8;
 export const CUSUM_GRID = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 25, 30];
 export const DEFAULT_THRESHOLDS = thresholds(CUSUM_H, true);
 
-export function cusumSeries(xs, totals, t, minCount = 10, thr = DEFAULT_THRESHOLDS, k = CUSUM_K) {
+export function cusumSeries(xs, totals, t, minCount = 10, thr = DEFAULT_THRESHOLDS, k = CUSUM_K, phi = null) {
   const out = [];
   const base = xs.slice(0, t + 1);
   const cap = 2 * thr.alert.z;
@@ -98,7 +98,8 @@ export function cusumSeries(xs, totals, t, minCount = 10, thr = DEFAULT_THRESHOL
     let v = 0;
     for (let i = b0; i <= b1; i++) v += ((base[i] || 0) - mu) ** 2;
     const sd = Math.sqrt(v / (BASELINE_DAYS - 1));
-    const z = ((xs[d] || 0) - mu) / Math.max(sd, Math.sqrt(Math.max(mu, 1)));
+    const spread = phi == null ? Math.max(sd, Math.sqrt(Math.max(mu, 1))) : Math.sqrt(Math.max(mu, 1) + phi * mu * mu);
+    const z = ((xs[d] || 0) - mu) / spread;
     s = Math.min(Math.max(0, s + z - k), cap);
     const recent = sumRange(xs, d - WINDOW + 1, d), expected = mu * WINDOW;
     const ratio = (recent + 1) / (expected + 1);
@@ -118,6 +119,25 @@ export function cusumSeries(xs, totals, t, minCount = 10, thr = DEFAULT_THRESHOL
 }
 
 export const defaultDetector = (xs, totals, t) => cusumSeries(xs, totals, t);
+
+export function estimateDispersion(matrices, minMean = 3) {
+  let excess = 0, weight = 0;
+  for (const { counts } of matrices) {
+    for (const w of WARD_IDS) for (const sy of SYNDROME_IDS) {
+      const xs = counts[w][sy];
+      for (let d = MIN_DAY; d < xs.length; d += 7) {
+        const b0 = d - WINDOW - BASELINE_DAYS + 1, b1 = d - WINDOW;
+        const mu = sumRange(xs, b0, b1) / BASELINE_DAYS;
+        if (mu < minMean) continue;
+        let v = 0;
+        for (let i = b0; i <= b1; i++) v += ((xs[i] || 0) - mu) ** 2;
+        excess += v / (BASELINE_DAYS - 1) - mu;
+        weight += mu * mu;
+      }
+    }
+  }
+  return weight ? +Math.max(0, excess / weight).toFixed(4) : 0;
+}
 
 export function calibrateThreshold(matrices, { budget = 1, grid = CUSUM_GRID, minCount = 10, margin = 0.84 } = {}) {
   let last = null;
@@ -191,7 +211,7 @@ export function analyzeMatrix({ counts, totals, rx = null }, day, hospitalFn, de
     levels[w] = {};
     let top = { level: 'normal', syndrome: null, z: 0, ratio: 1 };
     for (const s of SYNDROME_IDS) {
-      const scores = detector(counts[w][s], totals[w], day);
+      const scores = detector(counts[w][s], totals[w], day, w);
       const rxScores = rx && RX_SHARE[s] > 0 ? cusumSeries(rx[w][s], totals[w], day, Math.max(3, Math.ceil(10 * RX_SHARE[s]))) : null;
       const sc = scores[day];
       levels[w][s] = sc;
