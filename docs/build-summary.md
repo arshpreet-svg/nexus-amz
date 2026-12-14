@@ -44,6 +44,10 @@ Evaluated on 45 held-out simulated seasons (`node scripts/validate.mjs`, full ta
 - The API hides any daily ward and symptom count between 1 and 4 (`privacy.minCell`). Every figure derived from a hidden count is hidden too: today's count, the 3-day sum (hidden if any of its three days is hidden), and the ratios built from it. Expected counts are rounded to whole numbers, per-ward daily totals are rounded to the nearest 5, and the live bill feed is shown to the demo operator only. The dashboard draws gaps for hidden days and hides the normal-range band where its inputs are hidden. The detector itself uses the true counts. This is suppression and rounding, not differential privacy, so a determined attacker with outside knowledge could still learn something about a very small ward. Setting a demo key also locks officer labelling.
 - Identical bills from one ward within 10 seconds are rejected, and API Gateway throttles to 15 requests per second (burst 30).
 
+## What earlier action is worth
+
+Each alert card shows an illustrative growth model comparing action on the radar's alert day with action when hospital reports would flag the same outbreak (observed if available, otherwise the assumed 7-day lag). It reports projected cases over 42 days and lists every assumption; the response strength is a slider. It is not a forecast. Behaviour and a sanity check against a published simulation are in `docs/impact-model.md`.
+
 ## Privacy
 
 The system keeps only ward, day and medicine-group counts, and never names, phone numbers, addresses or bill photos. India's Digital Personal Data Protection Rules were notified in November 2025 and phase in over roughly 12 to 18 months. Our reading is that aggregate counts with no personal data fall outside what they regulate, but this is the team's reading and not legal advice, and it should be checked before any real pilot.

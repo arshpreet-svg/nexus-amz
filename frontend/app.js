@@ -1,6 +1,7 @@
 import { init, api } from './api.js';
 import * as apiModule from './api.js';
 import { drawSampleBill, sampleText } from './sample-bill.js';
+import { compareResponse, IMPACT_DEFAULTS } from './core/impact.js';
 
 const $ = id => document.getElementById(id);
 const LEVEL_NAME = { normal: 'Normal', watch: 'Watch', alert: 'Alert', high: 'High alert' };
@@ -181,6 +182,7 @@ function renderDetail() {
     el('div', {}, el('b', { text: sc.ratio == null ? 'hidden' : `×${sc.ratio}` }), 'compared with normal'),
     el('div', {}, el('b', { text: sc.shareRatio == null ? 'hidden' : `×${sc.shareRatio}` }), 'share of all bills')
   );
+  renderImpact(sc, ev);
   renderAdvisory(sc, ev);
 }
 
@@ -325,12 +327,12 @@ function renderFeedback(ev) {
     } catch (err) { toast(err.message); }
   };
   bar.hidden = false;
-  bar.replaceChildren(
+  bar.replaceChildren(...[
     el('span', { class: 'muted', text: 'Ward officer feedback:' }),
     el('button', { type: 'button', class: 'btn', 'aria-pressed': String(given === 'real'), onclick: send('real'), text: 'Real outbreak' }),
     el('button', { type: 'button', class: 'btn', 'aria-pressed': String(given === 'false'), onclick: send('false'), text: 'False alarm' }),
     scale ? el('span', { class: 'note', text: `Threshold for ward ${ev.ward} is now ×${scale} of the standard setting, learned from officer feedback.` }) : null
-  );
+  ].filter(Boolean));
 }
 
 function renderDetailChartOnly() {
@@ -505,3 +507,41 @@ $('revealBox').addEventListener('toggle', async e => {
     toast(err.message);
   }
 })();
+
+let impactEffect = IMPACT_DEFAULTS.effectiveness;
+
+function svgEl(tag, attrs = {}) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+}
+
+function renderImpact(sc, ev) {
+  const box = $('impactBox');
+  if (!ev) { box.hidden = true; return; }
+  box.hidden = false;
+  const assumedDelay = (S.method && S.method.hospitalDelayDays) || 7;
+  const days = ev.official != null && ev.lead != null ? ev.lead : assumedDelay;
+  const laterSource = ev.official != null && ev.lead != null ? 'hospital reports flagged it' : `hospital reports are assumed to flag it ${assumedDelay} days later`;
+  const r = compareResponse({ ratio: sc.ratio != null ? sc.ratio : ev.peakRatio, flagDay: ev.onset, laterDay: ev.onset + days, effectiveness: impactEffect });
+  const W = 600, H = 150, pad = 6;
+  const top = Math.max(...r.late.series);
+  const path = ser => ser.map((v, i) => `${i ? 'L' : 'M'}${(pad + (i / (ser.length - 1)) * (W - 2 * pad)).toFixed(1)},${(H - pad - (v / top) * (H - 2 * pad)).toFixed(1)}`).join(' ');
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Projected outbreak size if action starts on the radar day or when hospital reports flag it' });
+  const lateLine = svgEl('path', { d: path(r.late.series), fill: 'none', 'stroke-width': 2.5 });
+  lateLine.style.stroke = 'var(--high)';
+  const earlyLine = svgEl('path', { d: path(r.early.series), fill: 'none', 'stroke-width': 2.5 });
+  earlyLine.style.stroke = 'var(--brand)';
+  svg.append(lateLine, earlyLine);
+  const slider = el('input', { type: 'range', min: 20, max: 70, step: 5, value: Math.round(impactEffect * 100), 'aria-label': 'How much the response slows spread' });
+  slider.addEventListener('input', () => { impactEffect = Number(slider.value) / 100; renderImpact(sc, ev); });
+  const growthNote = r.growthFromData ? `Growth of ${Math.round((Math.exp(r.growth) - 1) * 100)}% a day is estimated from this alert's ratio.` : 'The ratio is hidden for privacy here, so a default growth of 13% a day is used.';
+  box.replaceChildren(
+    el('h3', { text: 'What acting earlier is worth' }),
+    el('p', { class: 'big', text: days > 0 ? `If the ward team acts ${days} day${days === 1 ? '' : 's'} earlier, projected cases over the next ${r.assumptions.horizon} days fall by about ${r.reductionPct}%.` : 'The hospital series flagged this on the same day, so earlier action gains nothing here.' }),
+    svg,
+    el('div', { class: 'key' }, el('span', {}, el('i', { class: 'k-early' }), 'Act on the radar alert'), el('span', {}, el('i', { class: 'k-late' }), `Act when ${laterSource}`)),
+    el('label', {}, `Response slows spread by ${Math.round(impactEffect * 100)}%`, slider),
+    el('p', { class: 'muted', text: `Illustrative model, not a forecast. ${growthNote} It assumes the response takes ${r.assumptions.actionLag} days to organise and ${r.assumptions.rampDays} more to take full effect, and that spread would fall ${Math.round(r.assumptions.decline * 100)}% a day under full control. Published models of earlier dengue vector control report large reductions, but they come from specific settings.` })
+  );
+}

@@ -384,3 +384,22 @@ test('operator view keeps the live bill feed, and labelling is locked when the d
   const st = await route(svc, 'GET', '/api/state', {}, {}, { simAllowed: false });
   assert.equal(st.body.recentBills.length, 0);
 });
+
+test('impact model: acting earlier never increases projected cases, no effect means no gain, outputs stay finite', async () => {
+  const { projectOutbreak, compareResponse, estimateGrowth, IMPACT_DEFAULTS } = await import('../src/core/impact.mjs');
+  for (const ratio of [2.5, 4, 8, null]) for (const e of [0, 0.2, 0.5, 1]) for (const days of [0, 1, 5, 14]) {
+    const r = compareResponse({ ratio, flagDay: 30, laterDay: 30 + days, effectiveness: e });
+    assert.ok(Number.isFinite(r.early.total) && r.early.total > 0);
+    assert.ok(r.early.total <= r.late.total + 1e-9);
+    assert.ok(r.reductionPct >= 0 && r.reductionPct <= 100);
+    if (e === 0 || days === 0) assert.equal(r.reductionPct, 0);
+  }
+  const g = estimateGrowth(null);
+  assert.equal(g.fromData, false);
+  assert.equal(g.growth, IMPACT_DEFAULTS.fallbackGrowth);
+  assert.ok(estimateGrowth(1000).growth <= IMPACT_DEFAULTS.maxGrowth);
+  const none = projectOutbreak({ growth: 0.1, responseDay: null });
+  const withResponse = projectOutbreak({ growth: 0.1, responseDay: 10, effectiveness: 0.5 });
+  assert.ok(withResponse.total < none.total);
+  assert.equal(withResponse.series[10], none.series[10]);
+});

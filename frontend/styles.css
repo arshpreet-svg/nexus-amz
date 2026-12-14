@@ -167,3 +167,15 @@ footer .wrap{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;
 .feedback{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;font-size:14px}
 .feedback .muted{margin-right:4px}
 .feedback .btn[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+.impact{margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink)}
+.impact .k-early{background:var(--brand)}
+.impact .k-late{background:var(--high)}
+.impact h3{margin:0 0 4px;font-size:16px}
+.impact .muted{font-size:13px}
+.impact .big{font-size:15px;margin:8px 0}
+.impact label{display:flex;align-items:center;gap:10px;font-size:13px;margin-top:8px}
+.impact input[type=range]{flex:1;max-width:240px}
+.impact svg{width:100%;height:150px;display:block;margin-top:6px}
+.impact .key{display:flex;gap:16px;font-size:12px;margin-top:2px}
+.impact .key i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
