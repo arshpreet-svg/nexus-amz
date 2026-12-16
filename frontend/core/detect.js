@@ -229,7 +229,8 @@ export function analyzeMatrix({ counts, totals, rx = null }, day, hospitalFn, de
           ward: w, syndrome: s, onset: ep.onset, last: ep.last, peakRatio: ep.peakRatio, peakLevel: ep.peakLevel,
           active: day - ep.last < 3, levelNow: sc.level, official, lead: official == null ? null : official - ep.onset,
           rxOnset, rxLag: rxOnset == null ? null : rxOnset - ep.onset,
-          stage: confirmedBy ? 'confirmed' : 'signal', confirmedBy
+          stage: confirmedBy ? 'confirmed' : 'signal', confirmedBy,
+          trigger: { ...scores[ep.onset] }
         });
       }
     }

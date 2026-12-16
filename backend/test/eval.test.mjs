@@ -431,3 +431,50 @@ test('public advisory never states a 3-day total or ratio that the dashboard hid
   }
   assert.ok(checkedHidden >= 2 && checkedShown >= 2);
 });
+
+test('alert explanations match the detector and never print a figure the dashboard hides', async () => {
+  const { createService } = await import('../src/core/service.mjs');
+  const { createMemoryStore } = await import('../src/core/store-memory.mjs');
+  const { generateSeason, hospitalCases, SEASON } = await import('../src/core/simulate.mjs');
+  const { analyze, CUSUM_H } = await import('../src/core/detect.mjs');
+  const { MIN_CELL } = await import('../src/core/privacy.mjs');
+  const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'aws' });
+  const items = generateSeason({ seed: SEASON.seed });
+  let shown = 0, hidden = 0;
+  for (const day of [36, 44, 52, 59]) {
+    await svc.setDay(day);
+    const st = await svc.state(day, { privileged: false });
+    const truth = analyze(items, day, hospitalCases);
+    assert.equal(st.events.length, truth.events.length);
+    for (const e of st.events) {
+      assert.ok(!('trigger' in e));
+      const t = truth.events.find(x => x.ward === e.ward && x.syndrome === e.syndrome && x.onset === e.onset);
+      assert.ok(t);
+      const x = e.explain;
+      assert.equal(x.triggerDay, e.onset);
+      assert.equal(x.limit, CUSUM_H);
+      assert.equal(x.score, +t.trigger.z.toFixed(1));
+      assert.equal(x.expected, Math.round(t.trigger.expected));
+      assert.ok(x.lines.length >= 4 && x.lines.every(l => typeof l === 'string' && l.length > 10));
+      assert.ok(!x.lines.join(' ').match(/undefined|NaN|null/));
+      if (x.hidden) {
+        hidden++;
+        assert.equal(x.recent, null); assert.equal(x.ratio, null); assert.equal(x.shareRatio, null);
+        assert.ok(!/medicine bills in ward .* were \d+ in the 3 days/.test(x.lines[0]));
+        assert.ok(/too small to publish/.test(x.lines[0]));
+      } else {
+        shown++;
+        assert.equal(x.recent, t.trigger.recent);
+        assert.equal(x.ratio, t.trigger.ratio);
+        assert.equal(x.shareRatio, t.trigger.shareRatio);
+        assert.ok(x.lines[0].includes(`were ${t.trigger.recent} in the 3 days`));
+      }
+      assert.equal(x.wardDailyBills % 5, 0);
+      if (e.confirmedBy === 'prescriptions') assert.ok(/Prescription-only/.test(x.lines.join(' ')));
+      if (e.confirmedBy === 'hospital') assert.ok(/Hospital reports flagged it/.test(x.lines.join(' ')));
+      if (!e.confirmedBy) assert.ok(/early signal only/.test(x.lines.join(' ')));
+    }
+  }
+  assert.ok(shown >= 2);
+  assert.ok(hidden >= 0 && MIN_CELL === 5);
+});

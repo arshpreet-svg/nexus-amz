@@ -182,6 +182,7 @@ function renderDetail() {
     el('div', {}, el('b', { text: sc.ratio == null ? 'hidden' : `×${sc.ratio}` }), 'compared with normal'),
     el('div', {}, el('b', { text: sc.shareRatio == null ? 'hidden' : `×${sc.shareRatio}` }), 'share of all bills')
   );
+  renderExplain(ev);
   renderImpact(sc, ev);
   renderAdvisory(sc, ev);
 }
@@ -543,5 +544,24 @@ function renderImpact(sc, ev) {
     el('div', { class: 'key' }, el('span', {}, el('i', { class: 'k-early' }), 'Act on the radar alert'), el('span', {}, el('i', { class: 'k-late' }), `Act when ${laterSource}`)),
     el('label', {}, `Response slows spread by ${Math.round(impactEffect * 100)}%`, slider),
     el('p', { class: 'muted', text: `Illustrative model, not a forecast. ${growthNote} It assumes the response takes ${r.assumptions.actionLag} days to organise and ${r.assumptions.rampDays} more to take full effect, and that spread would fall ${Math.round(r.assumptions.decline * 100)}% a day under full control. Published models of earlier dengue vector control report large reductions, but they come from specific settings.` })
+  );
+}
+
+function renderExplain(ev) {
+  const box = $('explainBox');
+  if (!ev || !ev.explain) { box.hidden = true; return; }
+  const x = ev.explain;
+  box.hidden = false;
+  const nums = [
+    ['Flagged on', x.triggerDate],
+    ['Excess score', `${x.score} (limit ${x.limit})`],
+    ['Bills in 3 days', x.recent == null ? `under ${S.privacy.minCell} on a day` : x.recent],
+    ['Expected', `about ${x.expected}`],
+    ['Ward volume', x.wardDailyBills == null ? '-' : `about ${x.wardDailyBills} bills a day`]
+  ];
+  box.replaceChildren(
+    el('h3', { text: 'Why this alert fired' }),
+    el('ol', {}, x.lines.map(l => el('li', { text: l }))),
+    el('div', { class: 'nums' }, nums.map(([k, v]) => el('span', {}, `${k}: `, el('b', { text: String(v) }))))
   );
 }

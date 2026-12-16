@@ -61,3 +61,7 @@ The system keeps only ward, day and medicine-group counts, and never names, phon
 ## Cost
 
 Everything is pay-per-use and fits within the AWS Free Tier and new-account credits for a hackathon-scale demo. At city scale, the main cost is Textract and Bedrock per bill, roughly a few paise per bill. Typed or software-integrated bills skip Textract entirely.
+
+## Why this alert fired
+
+Each alert in the dashboard carries a plain-language explanation built from the detector's own numbers at the day it first fired: the 3-day bill count against the expected level, the excess score against its limit, whether prescriptions or hospital reports confirm it, the ward's daily bill volume (rounded to 5) and any officer false-label history. It goes through the same privacy view as the rest of the public feed, so a count that is hidden is never printed. The raw trigger snapshot stays server-side and is stripped before the response is sent.
