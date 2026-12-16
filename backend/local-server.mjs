@@ -19,7 +19,8 @@ http.createServer(async (req, res) => {
     for await (const chunk of req) { raw += chunk; if (raw.length > 8_000_000) { res.writeHead(413).end(); return; } }
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch { res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Request body must be JSON"}'); return; }
-    const out = await route(svc, req.method, url.pathname, Object.fromEntries(url.searchParams), body);
+    const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''));
+    const out = await route(svc, req.method, url.pathname, Object.fromEntries(url.searchParams), body, { token: m ? m[1].trim() : null });
     res.writeHead(out.status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(out.body));
     return;
   }

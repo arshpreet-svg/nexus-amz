@@ -39,6 +39,18 @@
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+    <symbol id="i-hospital" viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M12 9v6M9 12h6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14 9l2 2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
   </defs>
 </svg>
@@ -52,17 +64,68 @@
   </div>
 </div>
 
-<div class="app">
+<div class="login" id="login" hidden>
+  <section class="login-art" aria-hidden="true">
+    <div class="login-brand">
+      <svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#fff"/><path d="M16.5 9h7v7.5H31v7h-7.5V31h-7v-7.5H9v-7h7.5z" fill="var(--brand)"/></svg>
+      <b>Aushadh Radar</b>
+    </div>
+    <div class="login-copy">
+      <h2>Outbreak early warning for Mumbai's 24 wards.</h2>
+      <p>Chemist bills, hospital reports and ward-level statistics in one place, so health teams can act before a cluster peaks.</p>
+    </div>
+    <div class="login-map">
+      <span style="--x:22%;--y:18%"></span><span style="--x:58%;--y:30%" class="w"></span><span style="--x:40%;--y:52%"></span>
+      <span style="--x:72%;--y:62%" class="a"></span><span style="--x:30%;--y:76%"></span><span style="--x:64%;--y:84%" class="h"></span>
+      <span style="--x:84%;--y:40%"></span><span style="--x:14%;--y:48%"></span>
+    </div>
+    <ul class="login-points">
+      <li><svg><use href="#i-shield"/></svg>No patient names, phones or photos stored</li>
+      <li><svg><use href="#i-lock"/></svg>Role-based access for every account</li>
+      <li><svg><use href="#i-server"/></svg>Serverless on AWS, Mumbai region</li>
+    </ul>
+  </section>
+  <section class="login-panel">
+    <form class="login-card" id="loginForm" novalidate>
+      <h1>Sign in</h1>
+      <p class="muted">Use the account issued by your health department.</p>
+      <div class="field">
+        <label for="lgUser">Username</label>
+        <div class="input-icon"><svg><use href="#i-user"/></svg><input id="lgUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+      </div>
+      <div class="field">
+        <label for="lgPass">Password</label>
+        <div class="input-icon"><svg><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" autocomplete="current-password" required><button type="button" class="peek" id="lgPeek" aria-label="Show password"><svg><use href="#i-eye"/></svg></button></div>
+      </div>
+      <label class="check"><input type="checkbox" id="lgRemember"> Keep me signed in on this device</label>
+      <p class="err" id="lgErr" hidden></p>
+      <button class="btn primary block" type="submit" id="lgSubmit"><span>Sign in</span></button>
+      <div class="demo">
+        <div class="demo-head"><span>Demo accounts</span><small>Click to fill</small></div>
+        <div class="demo-grid" id="demoAccounts"></div>
+      </div>
+    </form>
+    <p class="login-foot">Aushadh Radar · Techfest IIT Bombay × AWS</p>
+  </section>
+</div>
+
+<div class="app" id="app" hidden>
   <aside class="sidebar" aria-label="Main">
     <a class="brand" href="#/overview" aria-label="Aushadh Radar home">
       <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="var(--brand)"/><path d="M16.5 9h7v7.5H31v7h-7.5V31h-7v-7.5H9v-7h7.5z" fill="#fff"/></svg>
       <span><b>Aushadh Radar</b><small>Outbreak surveillance</small></span>
     </a>
     <nav class="nav">
-      <span class="nav-label">Monitor</span>
-      <a href="#/overview" data-nav="overview"><svg><use href="#i-dash"/></svg><span>Overview</span><em class="nav-count" id="navAlerts" hidden></em></a>
-      <a href="#/report" data-nav="report"><svg><use href="#i-bill"/></svg><span>Chemist portal</span></a>
-      <span class="nav-label">Analysis</span>
+      <span class="nav-label" data-perm="dashboard">Surveillance</span>
+      <a href="#/overview" data-nav="overview" data-perm="dashboard"><svg><use href="#i-dash"/></svg><span>Overview</span><em class="nav-count" id="navAlerts" hidden></em></a>
+      <a href="#/history" data-nav="history" data-perm="dashboard"><svg><use href="#i-bell"/></svg><span>Alert history</span></a>
+      <span class="nav-label" data-perm="bills hospital">Data entry</span>
+      <a href="#/report" data-nav="report" data-perm="bills"><svg><use href="#i-bill"/></svg><span>Chemist portal</span></a>
+      <a href="#/hospital" data-nav="hospital" data-perm="hospital"><svg><use href="#i-hospital"/></svg><span>Hospital reports</span></a>
+      <span class="nav-label" data-perm="users">Administration</span>
+      <a href="#/users" data-nav="users" data-perm="users"><svg><use href="#i-users"/></svg><span>Users &amp; access</span></a>
+      <a href="#/audit" data-nav="audit" data-perm="audit"><svg><use href="#i-list"/></svg><span>Audit log</span></a>
+      <span class="nav-label">About</span>
       <a href="#/evidence" data-nav="evidence"><svg><use href="#i-chart"/></svg><span>Evaluation</span></a>
       <a href="#/method" data-nav="method"><svg><use href="#i-book"/></svg><span>How it works</span></a>
     </nav>
@@ -86,9 +149,17 @@
       <div class="top-actions">
         <span class="env" title="The dashboard replays a simulated monsoon season. Bills reported in the chemist portal are real inputs.">Simulated season</span>
         <span class="mode" id="mode" data-state="checking"><i></i><span>Connecting</span></span>
-        <div class="user" title="Signed in as ward epidemiology cell (demo)">
-          <span class="avatar">EC</span>
-          <span class="user-meta"><b>Epidemiology cell</b><small>Ward health officer</small></span>
+        <div class="user-wrap">
+          <button type="button" class="user" id="userBtn" aria-haspopup="menu" aria-expanded="false">
+            <span class="avatar" id="userAvatar">–</span>
+            <span class="user-meta"><b id="userName">–</b><small id="userRole"></small></span>
+            <svg class="user-chev"><use href="#i-chev"/></svg>
+          </button>
+          <div class="menu" id="userMenu" role="menu" hidden>
+            <div class="menu-head"><b id="menuName"></b><small id="menuUser"></small></div>
+            <button type="button" role="menuitem" id="menuPassword"><svg><use href="#i-key"/></svg>Change password</button>
+            <button type="button" role="menuitem" id="menuLogout" class="danger"><svg><use href="#i-logout"/></svg>Sign out</button>
+          </div>
         </div>
       </div>
     </header>
@@ -107,7 +178,8 @@
           <span class="slider-meta"><span id="rangeLabel">–</span><span class="muted" id="lastSync"></span></span>
           <input type="range" id="dayRange" min="0" max="59" value="16">
         </label>
-        <div class="controls">
+        <span class="readonly-note" id="simNote" hidden><svg><use href="#i-lock"/></svg>Replay run by the administrator</span>
+        <div class="controls" id="simControls">
           <button class="btn primary" id="play" aria-label="Play the season"><svg><use href="#i-play"/></svg><span>Play season</span></button>
           <button class="btn icon" id="next" aria-label="Next day" title="Next day"><svg><use href="#i-skip"/></svg></button>
           <button class="btn icon" id="reset" aria-label="Restart the season" title="Restart season"><svg><use href="#i-reset"/></svg></button>
@@ -215,13 +287,13 @@
               <div>
                 <label for="ward">Pharmacy ward</label>
                 <select id="ward"></select>
+                <p class="note" id="wardNote" hidden>Bills are recorded against the ward your pharmacy is registered in.</p>
               </div>
               <div>
-                <label for="chemistCode">Chemist code <span class="opt">Optional</span></label>
-                <input type="text" id="chemistCode" autocomplete="off" placeholder="Issued to registered chemists">
+                <label>Reporting as</label>
+                <div class="as-card"><span class="avatar sm" id="asAvatar">–</span><span><b id="asName">–</b><small id="asUser"></small></span></div>
               </div>
             </div>
-            <p class="note" style="margin-top:-4px">Bills without a valid code are held for checking and never trigger alerts.</p>
 
             <div class="drop" id="drop">
               <img id="preview" alt="Bill photo preview" hidden>
@@ -252,7 +324,7 @@
         </div>
         <div class="card">
           <div class="card-head">
-            <div><h2>Latest reports</h2><p class="card-sub">What the system keeps from each bill</p></div>
+            <div><h2 id="feedTitle">Latest reports</h2><p class="card-sub">What the system keeps from each bill</p></div>
           </div>
           <div class="feed" id="feed">
             <div class="sk-row"><span class="sk-col"><span class="sk sk-line" style="width:70%"></span></span><span class="sk" style="width:56px;height:20px"></span></div>
@@ -260,6 +332,104 @@
             <div class="sk-row"><span class="sk-col"><span class="sk sk-line" style="width:65%"></span></span><span class="sk" style="width:56px;height:20px"></span></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ALERT HISTORY -->
+    <section class="view" data-view="history" hidden>
+      <div class="kpis" id="histKpis">
+        <div class="kpi"><div class="kpi-top"><span class="kpi-icon red"><svg><use href="#i-bell"/></svg></span><span class="kpi-name">Alerts this season</span></div><b id="hTotal"><span class="sk sk-num"></span></b><span class="kpi-sub" id="hTotalSub">&nbsp;</span></div>
+        <div class="kpi"><div class="kpi-top"><span class="kpi-icon"><svg><use href="#i-check"/></svg></span><span class="kpi-name">Confirmed</span></div><b id="hConfirmed"><span class="sk sk-num"></span></b><span class="kpi-sub">by prescriptions or hospitals</span></div>
+        <div class="kpi"><div class="kpi-top"><span class="kpi-icon blue"><svg><use href="#i-trend"/></svg></span><span class="kpi-name">Median lead</span></div><b id="hLead"><span class="sk sk-num"></span></b><span class="kpi-sub">before hospital reports</span></div>
+        <div class="kpi"><div class="kpi-top"><span class="kpi-icon amber"><svg><use href="#i-hospital"/></svg></span><span class="kpi-name">Hospital reports</span></div><b id="hHosp"><span class="sk sk-num"></span></b><span class="kpi-sub">entries received this season</span></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div><h2>All alerts</h2><p class="card-sub" id="histSub">Every alert raised this season, newest first</p></div>
+          <div class="toolbar">
+            <div class="input-icon sm"><svg><use href="#i-search"/></svg><input id="histQ" placeholder="Search ward or group" aria-label="Search alerts"></div>
+            <select id="histStatus" aria-label="Status"><option value="">All statuses</option><option value="active">Active</option><option value="ended">Ended</option></select>
+            <select id="histStage" aria-label="Stage"><option value="">All stages</option><option value="signal">Early signal</option><option value="confirmed">Confirmed</option></select>
+            <button type="button" class="btn" id="histCsv"><svg><use href="#i-download"/></svg>Export CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="table" id="histTable">
+          <thead><tr><th>Status</th><th>Ward</th><th>Symptom group</th><th>Radar alert</th><th>Stage</th><th>Hospital flag</th><th class="num">Lead</th><th class="num">Peak</th><th>Officer review</th></tr></thead>
+          <tbody id="histBody"></tbody>
+        </table></div>
+      </div>
+      <div class="board two">
+        <div class="card">
+          <div class="card-head"><div><h2>Alert timeline</h2><p class="card-sub">Signals and confirmations as they happened</p></div></div>
+          <ol class="timeline" id="timeline"></ol>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Hospital reports received</h2><p class="card-sub">Latest case counts submitted by hospitals</p></div></div>
+          <div id="histHosp"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOSPITAL -->
+    <section class="view" data-view="hospital" hidden>
+      <div class="portal">
+        <div class="card">
+          <div class="card-head">
+            <div><h2>Report daily cases</h2><p class="card-sub">New cases seen today, by symptom group. Aggregate counts only.</p></div>
+            <span class="badge ok"><svg><use href="#i-shield"/></svg>No patient data</span>
+          </div>
+          <form class="form" id="hospForm" novalidate>
+            <div class="form-row">
+              <div><label for="hospWard">Hospital ward</label><select id="hospWard"></select></div>
+              <div><label for="hospDay">Report date</label><select id="hospDay"></select></div>
+            </div>
+            <div class="case-grid" id="caseGrid"></div>
+            <p class="note">Re-submitting a date replaces your earlier figures for that date. Hospital counts are used to confirm chemist alerts.</p>
+            <div class="form-foot"><button class="btn primary" type="submit" id="hospSubmit"><span>Submit report</span></button></div>
+            <div id="hospResult" aria-live="polite"></div>
+          </form>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2 id="hospListTitle">Your submissions</h2><p class="card-sub">Most recent first</p></div></div>
+          <div id="hospList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- USERS -->
+    <section class="view" data-view="users" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Users &amp; access</h2><p class="card-sub" id="usersSub">Accounts that can sign in to Aushadh Radar</p></div>
+          <button type="button" class="btn primary" id="addUser"><svg><use href="#i-plus"/></svg>Add user</button>
+        </div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>User</th><th>Role</th><th>Ward</th><th>Created</th><th class="num">Actions</th></tr></thead>
+          <tbody id="usersBody"></tbody>
+        </table></div>
+      </div>
+      <div class="roles">
+        <div class="card role"><span class="role-tag admin">Super admin</span><p>Everything: dashboard, data entry, simulation controls, users and audit log.</p></div>
+        <div class="card role"><span class="role-tag gov">Government</span><p>Dashboard, alert history, advisories and officer review of alerts.</p></div>
+        <div class="card role"><span class="role-tag chemist">Chemist</span><p>Reports bills for their own ward and sees only their own submissions.</p></div>
+        <div class="card role"><span class="role-tag hospital">Hospital</span><p>Reports daily case counts for their ward, used to confirm alerts.</p></div>
+      </div>
+    </section>
+
+    <!-- AUDIT -->
+    <section class="view" data-view="audit" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Audit log</h2><p class="card-sub">Sign-ins, data submissions, alerts and admin actions</p></div>
+          <div class="toolbar">
+            <select id="auditFilter" aria-label="Filter by type"><option value="">All activity</option><option value="auth">Sign-ins</option><option value="bill">Bills</option><option value="hospital">Hospital reports</option><option value="alert">Alerts</option><option value="user">User changes</option><option value="sim">Simulation</option></select>
+            <button type="button" class="btn" id="auditRefresh"><svg><use href="#i-refresh"/></svg>Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Time</th><th>Actor</th><th>Event</th><th>Details</th></tr></thead>
+          <tbody id="auditBody"></tbody>
+        </table></div>
       </div>
     </section>
 

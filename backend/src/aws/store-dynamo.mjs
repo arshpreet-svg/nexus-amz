@@ -1,5 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand, BatchWriteCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { SYNDROME_IDS } from '../core/medicines.mjs';
 
 const pad = d => String(d).padStart(3, '0');
@@ -115,6 +115,53 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     },
     async putCache(k, v) {
       await client.send(new PutCommand({ TableName: T, Item: { pk: 'CACHE', sk: k, value: v, expiresAt: ttl(90) } }));
+    },
+    async getUser(username) {
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'USER', sk: username } }));
+      if (!r.Item) return null;
+      const { pk, sk, ...rest } = r.Item;
+      return rest;
+    },
+    async putUser(u, { onlyIfNew = false } = {}) {
+      try {
+        await client.send(new PutCommand({ TableName: T, Item: { pk: 'USER', sk: u.username, ...u }, ...(onlyIfNew ? { ConditionExpression: 'attribute_not_exists(pk)' } : {}) }));
+        return true;
+      } catch (err) {
+        if (onlyIfNew && err && err.name === 'ConditionalCheckFailedException') return false;
+        throw err;
+      }
+    },
+    async deleteUser(username) {
+      await client.send(new DeleteCommand({ TableName: T, Key: { pk: 'USER', sk: username } }));
+    },
+    async listUsers() {
+      return (await queryAll('USER')).map(({ pk, sk, ...rest }) => rest);
+    },
+    async putHospital(r) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'HOSP', sk: `${r.runId}#${r.ward}#${r.syndrome}#${pad(r.day)}#${r.by}`, ...r, expiresAt: ttl(120) } }));
+    },
+    async getHospital(runId) {
+      const items = await queryAll('HOSP', { KeyConditionExpression: 'pk = :pk AND begins_with(sk, :run)', ExpressionAttributeValues: { ':pk': 'HOSP', ':run': `${runId}#` } });
+      return items.map(({ pk, sk, expiresAt, ...rest }) => ({ ...rest, day: Number(rest.day), cases: Number(rest.cases) }));
+    },
+    async putAudit(e) {
+      const sk = `${e.at}#${Math.random().toString(36).slice(2, 8)}`;
+      await client.send(new PutCommand({ TableName: T, Item: { pk: 'AUDIT', sk, ...e, expiresAt: ttl(90) } }));
+    },
+    async listAudit(n) {
+      const items = await queryAll('AUDIT', { ScanIndexForward: false, Limit: n });
+      return items.map(({ pk, sk, expiresAt, ...rest }) => rest);
+    },
+    async getSecret(fresh) {
+      const key = { pk: 'META', sk: 'auth-secret' };
+      try {
+        await client.send(new PutCommand({ TableName: T, Item: { ...key, value: fresh }, ConditionExpression: 'attribute_not_exists(pk)' }));
+        return fresh;
+      } catch (err) {
+        if (!err || err.name !== 'ConditionalCheckFailedException') throw err;
+      }
+      const r = await client.send(new GetCommand({ TableName: T, Key: key, ConsistentRead: true }));
+      return r.Item.value;
     }
   };
 }

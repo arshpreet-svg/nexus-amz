@@ -5,6 +5,8 @@ import { cusumSeries, calibrateThreshold, scanSeries, thresholds, buildMatrix, C
 import { METHODS, methodById, buildDetector } from '../src/eval/methods.mjs';
 import { prepareSeason, prepareSeasons, evaluateSeason, wilson, summarize, pickTheta, range, DAYS } from '../src/eval/harness.mjs';
 
+const ADMIN_USER = { username: 'admin', role: 'admin' };
+const ADMIN_CTX = { user: ADMIN_USER };
 const flat = (n, v, jitter = 0) => Array.from({ length: n }, (_, i) => v + (jitter ? ((i * 7) % 5) - 2 : 0));
 
 test('default simulation is unchanged by the noise options', () => {
@@ -166,12 +168,12 @@ test('shared-demo lock: sim endpoints refuse without the key, reads and bills st
   const { createMemoryStore } = await import('../src/core/store-memory.mjs');
   const { route } = await import('../src/core/router.mjs');
   const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
-  const locked = { simAllowed: false };
+  const locked = { simAllowed: false, user: ADMIN_USER };
   for (const p of ['/api/sim/reset', '/api/sim/advance', '/api/sim/day']) assert.equal((await route(svc, 'POST', p, {}, { day: 30 }, locked)).status, 403);
   assert.equal((await route(svc, 'GET', '/api/state', {}, {}, locked)).status, 200);
   assert.equal((await route(svc, 'GET', '/api/health', {}, {}, locked)).body.simLocked, true);
-  assert.equal((await route(svc, 'POST', '/api/sim/advance', {}, {}, { simAllowed: true })).status, 200);
-  assert.equal((await route(svc, 'POST', '/api/sim/advance', {}, {})).status, 200);
+  assert.equal((await route(svc, 'POST', '/api/sim/advance', {}, {}, { simAllowed: true, user: ADMIN_USER })).status, 200);
+  assert.equal((await route(svc, 'POST', '/api/sim/advance', {}, {}, { user: ADMIN_USER })).status, 200);
 });
 
 test('each notification is claimed once even when two checks run at the same time', async () => {
@@ -209,13 +211,13 @@ test('bills without a valid chemist code are stored but held apart and never cou
   const { chemistTrusted } = await import('../src/handlers/api.mjs');
   const svc = createService({ store: createMemoryStore(), log: { error() {}, warn() {}, info() {} }, mode: 'local' });
   const before = (await svc.state()).stats.billsAnalysed;
-  const held = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral' }, { chemistTrusted: false });
+  const held = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral' }, { chemistTrusted: false, user: ADMIN_USER });
   assert.equal(held.status, 200);
   assert.equal(held.body.held, true);
   const mid = await svc.state(undefined, { privileged: true });
   assert.equal(mid.stats.billsAnalysed, before);
   assert.equal(mid.recentBills[0].held, true);
-  const ok = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral\nORS' }, { chemistTrusted: true });
+  const ok = await route(svc, 'POST', '/api/bills', {}, { ward: 'K/E', text: 'Dolo 650\nElectral\nORS' }, { chemistTrusted: true, user: ADMIN_USER });
   assert.equal(ok.body.held, false);
   assert.equal((await svc.state()).stats.billsAnalysed, before + 1);
   const prev = process.env.CHEMIST_CODES;
@@ -274,9 +276,9 @@ test('officer feedback: no labels leaves the detector untouched, false labels ra
   assert.deepEqual(base.feedback.thresholdScale, {});
   const ev = base.events[0];
   assert.ok(ev);
-  assert.equal((await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict: 'maybe' })).status, 400);
-  assert.equal((await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: 9999, verdict: 'real' })).status, 404);
-  const done = await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict: 'real' });
+  assert.equal((await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict: 'maybe' }, ADMIN_CTX)).status, 400);
+  assert.equal((await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: 9999, verdict: 'real' }, ADMIN_CTX)).status, 404);
+  const done = await route(svc, 'POST', '/api/labels', {}, { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict: 'real' }, ADMIN_CTX);
   assert.equal(done.status, 200);
   assert.equal(done.body.feedback.labels[`${ev.ward}|${ev.syndrome}|${ev.onset}`], 'real');
   assert.ok(done.body.feedback.thresholdScale[ev.ward] < 1);
@@ -379,9 +381,9 @@ test('operator view keeps the live bill feed, and labelling is locked when the d
   const pub = await svc.state(undefined, { privileged: false });
   assert.equal(op.recentBills.length, 1);
   assert.equal(pub.recentBills.length, 0);
-  const locked = await route(svc, 'POST', '/api/labels', {}, { ward: 'A', syndrome: 'gastro', onset: 1, verdict: 'false' }, { simAllowed: false });
+  const locked = await route(svc, 'POST', '/api/labels', {}, { ward: 'A', syndrome: 'gastro', onset: 1, verdict: 'false' }, { simAllowed: false, user: ADMIN_USER });
   assert.equal(locked.status, 403);
-  const st = await route(svc, 'GET', '/api/state', {}, {}, { simAllowed: false });
+  const st = await route(svc, 'GET', '/api/state', {}, {}, { simAllowed: false, user: ADMIN_USER });
   assert.equal(st.body.recentBills.length, 0);
 });
 
@@ -415,7 +417,7 @@ test('public advisory never states a 3-day total or ratio that the dashboard hid
     const st = await svc.state(day, { privileged: false });
     for (const w of st.wards) for (const [s, sc] of Object.entries(w.scores)) {
       if (sc.level === 'normal') continue;
-      const r = await route(svc, 'GET', '/api/advice', { ward: w.id, syndrome: s, day: String(day) }, {}, {});
+      const r = await route(svc, 'GET', '/api/advice', { ward: w.id, syndrome: s, day: String(day) }, {}, ADMIN_CTX);
       assert.equal(r.status, 200);
       if (sc.recent == null) {
         assert.ok(!/bills against about/.test(r.body.text));

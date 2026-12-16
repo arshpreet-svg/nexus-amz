@@ -14,7 +14,8 @@ export function getService() {
       ocr: createTextractOcr(),
       ai: process.env.AI_ENABLED === 'false' ? null : createBedrockAi(),
       notify: process.env.TOPIC_ARN ? createSnsNotify(process.env.TOPIC_ARN) : null,
-      mode: 'aws'
+      mode: 'aws',
+      authSecret: process.env.AUTH_SECRET || null
     });
   }
   return service;
@@ -32,7 +33,7 @@ export const handler = async event => {
       return respond(400, { error: 'Request body must be JSON' });
     }
   }
-  const res = await route(getService(), method, path, event.queryStringParameters || {}, body, { simAllowed: simAllowed(event.headers), chemistTrusted: chemistTrusted(event.headers) });
+  const res = await route(getService(), method, path, event.queryStringParameters || {}, body, { token: bearer(event.headers), simAllowed: simAllowed(event.headers), chemistTrusted: chemistTrusted(event.headers) });
   return respond(res.status, res.body);
 };
 
@@ -42,6 +43,12 @@ function respond(statusCode, body) {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
     body: JSON.stringify(body)
   };
+}
+
+export function bearer(headers = {}) {
+  const h = String(headers.authorization || headers.Authorization || '');
+  const m = /^Bearer\s+(.+)$/i.exec(h);
+  return m ? m[1].trim() : null;
 }
 
 export function simAllowed(headers = {}) {

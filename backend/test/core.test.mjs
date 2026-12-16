@@ -7,6 +7,8 @@ import { createService } from '../src/core/service.mjs';
 import { createMemoryStore } from '../src/core/store-memory.mjs';
 import { route } from '../src/core/router.mjs';
 
+const ADMIN = { user: { username: 'admin', role: 'admin' } };
+
 test('recognises common Indian brands and ignores strength and form', () => {
   assert.equal(matchMedicine('DOLO 650 TAB 15s')?.syndrome, 'fever');
   assert.equal(matchMedicine('Electral Powder 21g x4')?.syndrome, 'gastro');
@@ -84,10 +86,10 @@ test('service: advance days, notify once per alert episode, add bills', async ()
 
 test('router: errors are clean JSON with the right status', async () => {
   const svc = createService({ store: createMemoryStore(), log: { error() {} } });
-  assert.equal((await route(svc, 'POST', '/api/bills', {}, { ward: 'XX', text: 'dolo' })).status, 400);
-  assert.equal((await route(svc, 'POST', '/api/bills', {}, { ward: 'A', image: 'abc' })).status, 501);
-  assert.equal((await route(svc, 'GET', '/api/nope')).status, 404);
-  const adv = await route(svc, 'GET', '/api/advice', { ward: 'M/E', syndrome: 'gastro' });
+  assert.equal((await route(svc, 'POST', '/api/bills', {}, { ward: 'XX', text: 'dolo' }, ADMIN)).status, 400);
+  assert.equal((await route(svc, 'POST', '/api/bills', {}, { ward: 'A', image: 'abc' }, ADMIN)).status, 501);
+  assert.equal((await route(svc, 'GET', '/api/nope', {}, {}, ADMIN)).status, 404);
+  const adv = await route(svc, 'GET', '/api/advice', { ward: 'M/E', syndrome: 'gastro' }, {}, ADMIN);
   assert.equal(adv.status, 200);
   assert.match(adv.body.text, /Recommended first steps/);
 });

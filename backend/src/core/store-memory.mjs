@@ -4,6 +4,9 @@ export function createMemoryStore() {
   const flags = new Set(), cache = new Map();
   let bills = [];
   const labels = new Map();
+  const users = new Map(), hospital = new Map();
+  let audit = [];
+  let secret = null;
   const key = (ward, day) => `${day}|${ward}`;
   const clone = o => JSON.parse(JSON.stringify(o));
   return {
@@ -30,6 +33,15 @@ export function createMemoryStore() {
     async setFlag(k) { flags.add(k); },
     async claimFlag(k) { if (flags.has(k)) return false; flags.add(k); return true; },
     async getCache(k) { return cache.has(k) ? cache.get(k) : null; },
-    async putCache(k, v) { cache.set(k, v); }
+    async putCache(k, v) { cache.set(k, v); },
+    async getUser(u) { return users.has(u) ? clone(users.get(u)) : null; },
+    async putUser(u, { onlyIfNew = false } = {}) { if (onlyIfNew && users.has(u.username)) return false; users.set(u.username, clone(u)); return true; },
+    async deleteUser(u) { users.delete(u); },
+    async listUsers() { return [...users.values()].map(clone); },
+    async putHospital(r) { hospital.set(`${r.runId}|${r.ward}|${r.syndrome}|${r.day}|${r.by}`, clone(r)); },
+    async getHospital(runId) { return [...hospital.values()].filter(r => r.runId === runId).map(clone); },
+    async putAudit(e) { audit.unshift(clone(e)); if (audit.length > 500) audit.length = 500; },
+    async listAudit(n) { return audit.slice(0, n).map(clone); },
+    async getSecret(fresh) { if (!secret) secret = fresh; return secret; }
   };
 }

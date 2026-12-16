@@ -1,9 +1,10 @@
-import { init, api } from './api.js';
+import { init, api, setToken, hasToken } from './api.js';
 import * as apiModule from './api.js';
 import { drawSampleBill, sampleText } from './sample-bill.js';
 import { compareResponse, IMPACT_DEFAULTS } from './core/impact.js';
-
-const $ = id => document.getElementById(id);
+import { can, DEMO_USERS } from './core/auth.js';
+import { $, el, ico, toast, withBusy, initials, modal } from './ui.js';
+import { initPages } from './pages.js';
 const LEVEL_NAME = { normal: 'Normal', watch: 'Watch', alert: 'Alert', high: 'High alert' };
 const RANK = { normal: 0, watch: 1, alert: 2, high: 3 };
 const WINDOW = 3, BASELINE = 14;
@@ -17,18 +18,9 @@ let photoData = null;
 let sampleFor = null;
 const adviceCache = new Map();
 let health = { ocr: false, ai: false, notify: false };
-
-function el(tag, props = {}, ...children) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') n.className = v;
-    else if (k === 'text') n.textContent = v;
-    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  return n;
-}
+let ME = null;
+const canDo = perm => can(ME, perm);
+let myBills = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fmtNum = n => new Intl.NumberFormat('en-IN').format(n);
 function dateOf(day) {
@@ -42,39 +34,30 @@ const synLabel = id => (S.syndromes.find(s => s.id === id) || { label: id }).lab
 const synShort = id => (S.syndromes.find(s => s.id === id) || { short: id }).short;
 const ward = id => S.wards.find(w => w.id === id);
 
-function ico(name) {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('aria-hidden', 'true');
-  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  u.setAttribute('href', '#i-' + name);
-  s.append(u);
-  return s;
-}
-
-let toastTimer;
-function toast(msg, kind = 'ok') {
-  const t = $('toast');
-  t.className = 'toast' + (kind === 'alert' ? ' alert' : '');
-  t.replaceChildren(ico(kind === 'alert' ? 'bell' : kind === 'error' ? 'warn' : 'check'), el('span', { text: msg }));
-  t.hidden = false;
-  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 5200);
-}
-
 /* ---------- views ---------- */
-const VIEWS = { overview: 'Overview', report: 'Chemist portal', evidence: 'Evaluation', method: 'How it works' };
+const VIEWS = {
+  overview: ['Overview', 'dashboard'], history: ['Alert history', 'dashboard'],
+  report: ['Chemist portal', 'bills'], hospital: ['Hospital reports', 'hospital'],
+  users: ['Users & access', 'users'], audit: ['Audit log', 'audit'],
+  evidence: ['Evaluation', null], method: ['How it works', null]
+};
+const HOME = { admin: 'overview', gov: 'overview', chemist: 'report', hospital: 'hospital' };
+let currentView = null;
 function showView() {
+  if (!ME) return;
   const m = /^#\/(\w+)/.exec(location.hash);
-  const v = m && VIEWS[m[1]] ? m[1] : 'overview';
+  let v = m && VIEWS[m[1]] ? m[1] : HOME[ME.role];
+  if (VIEWS[v][1] && !canDo(VIEWS[v][1])) v = HOME[ME.role];
+  if (location.hash !== '#/' + v) history.replaceState(null, '', '#/' + v);
+  currentView = v;
   document.querySelectorAll('.view').forEach(s => { s.hidden = s.dataset.view !== v; });
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $('viewTitle').textContent = VIEWS[v];
-  document.title = `${VIEWS[v]} · Aushadh Radar`;
-  if (v === 'overview' && S) requestAnimationFrame(renderDetailChartOnly);
+  $('viewTitle').textContent = VIEWS[v][0];
+  document.title = `${VIEWS[v][0]} · Aushadh Radar`;
+  if (v === 'overview' && S && !S.slim) requestAnimationFrame(renderDetailChartOnly);
+  dispatchEvent(new CustomEvent('view:shown', { detail: v }));
 }
 addEventListener('hashchange', () => { showView(); scrollTo({ top: 0 }); });
-showView();
 
 function setText(id, text) {
   const n = $(id);
@@ -102,6 +85,12 @@ function render() {
   const mode = $('mode');
   mode.dataset.state = onAws ? 'aws' : online ? 'local' : 'offline';
   mode.querySelector('span').textContent = onAws ? 'Live on AWS' : online ? 'Local server' : 'Offline demo';
+  renderStatus(online, onAws);
+  renderFeed();
+  if (S.slim) return;
+  $('simControls').hidden = !canDo('sim');
+  $('simNote').hidden = canDo('sim');
+  $('dayRange').disabled = !canDo('sim');
   $('dateText').textContent = fmtDate(S.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   $('dayLabel').textContent = `Day ${S.day + 1} of ${S.maxDay + 1} · Monsoon 2026 replay`;
   const range = $('dayRange');
@@ -123,8 +112,8 @@ function render() {
   nav.hidden = !S.stats.activeAlerts;
   nav.textContent = S.stats.activeAlerts;
 
-  renderChips(); renderMap(); renderAlerts(); renderDetail(); renderFeed();
-  renderStatus(online, onAws);
+  renderChips(); renderMap(); renderAlerts(); renderDetail();
+  dispatchEvent(new CustomEvent('state:changed'));
 }
 
 function renderChips() {
@@ -390,7 +379,7 @@ chartEl.addEventListener('pointermove', e => {
 chartEl.addEventListener('pointerleave', () => { $('tip').hidden = true; if (S) renderDetailChartOnly(); });
 function renderFeedback(ev) {
   const bar = $('feedbackBar');
-  if (!ev) { bar.hidden = true; return; }
+  if (!ev || !canDo('label')) { bar.hidden = true; return; }
   const key = `${ev.ward}|${ev.syndrome}|${ev.onset}`;
   const given = S.feedback && S.feedback.labels ? S.feedback.labels[key] : null;
   const scale = S.feedback && S.feedback.thresholdScale ? S.feedback.thresholdScale[ev.ward] : null;
@@ -413,17 +402,20 @@ function renderDetailChartOnly() {
   const ev = S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome && x.active) || S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome);
   drawChart(ev);
 }
-new ResizeObserver(() => { if (S) renderDetailChartOnly(); }).observe($('fig'));
+new ResizeObserver(() => { if (S && !S.slim) renderDetailChartOnly(); }).observe($('fig'));
 
 function renderFeed() {
+  if (!ME || !canDo('bills')) return;
   const box = $('feed');
+  const admin = ME.role === 'admin';
+  const list = admin ? (S.recentBills || []) : myBills;
+  $('feedTitle').textContent = admin ? 'Latest reports, all chemists' : 'Your recent reports';
   box.replaceChildren();
-  if (!S.recentBills.length) {
-    const live = !S.privacy || S.privacy.liveFeed !== false;
-    box.append(el('div', { class: 'feed-empty' }, ico(live ? 'bill' : 'shield'), el('span', { text: live ? 'No bills reported yet. Submit one with the form, or use a sample bill.' : 'The live bill feed is visible to the demo operator only, to protect privacy.' })));
+  if (!list.length) {
+    box.append(el('div', { class: 'feed-empty' }, ico('bill'), el('span', { text: 'No bills reported yet. Submit one with the form, or use a sample bill.' })));
     return;
   }
-  for (const b of S.recentBills) {
+  for (const b of list) {
     const groups = b.syndromes.length ? b.syndromes.map(synShort).join(', ') : 'Not tracked';
     box.append(el('div', { class: 'feed-row' },
       el('span', {}, el('b', { text: `Ward ${b.ward}` }), el('small', { text: `${b.held ? 'Held for verification · ' : ''}${b.medicines.length} medicine${b.medicines.length === 1 ? '' : 's'} · ${b.source === 'photo' ? 'photo' : 'typed'}` })),
@@ -433,6 +425,8 @@ function renderFeed() {
 
 function applyState(next, notified = []) {
   S = next;
+  lastSync = new Date();
+  if (S.slim) { render(); return; }
   if (follow) {
     const newest = notified.length ? notified[notified.length - 1] : null;
     if (newest) sel = { ward: newest.ward, syndrome: newest.syndrome };
@@ -442,7 +436,6 @@ function applyState(next, notified = []) {
     }
   }
   for (const n of notified) toast(`Alert sent to ward team: ${synLabel(n.syndrome)} in ${n.ward} ${ward(n.ward).name}`, 'alert');
-  lastSync = new Date();
   render();
 }
 
@@ -478,8 +471,21 @@ $('dayRange').addEventListener('change', e => { playing = false; guarded(async (
 
 function fillWardSelect() {
   const s = $('ward');
-  for (const w of S.wards.slice().sort((a, b) => a.id.localeCompare(b.id))) s.append(el('option', { value: w.id, text: `${w.id} · ${w.name}` }));
-  s.value = sel.ward;
+  s.replaceChildren();
+  const own = ME.role === 'chemist' ? ME.ward : null;
+  for (const w of S.wards.slice().sort((a, b) => a.id.localeCompare(b.id))) if (!own || w.id === own) s.append(el('option', { value: w.id, text: `${w.id} · ${w.name}` }));
+  s.value = own || sel.ward;
+  s.disabled = !!own;
+  $('wardNote').hidden = !own;
+  $('asAvatar').textContent = initials(ME.name);
+  $('asName').textContent = ME.name;
+  $('asUser').textContent = `@${ME.username} · ${ME.roleLabel}`;
+}
+
+async function loadMyBills() {
+  if (!ME || ME.role === 'admin' || !canDo('bills')) return;
+  try { myBills = (await api('GET', '/api/bills/mine')).bills; } catch { myBills = []; }
+  renderFeed();
 }
 
 async function downscale(file) {
@@ -523,8 +529,6 @@ $('sample').addEventListener('click', () => {
   }
 });
 
-$('chemistCode').value = (() => { try { return sessionStorage.getItem('aushadhChemist') || ''; } catch { return ''; } })();
-$('chemistCode').addEventListener('input', e => { try { sessionStorage.setItem('aushadhChemist', e.target.value.trim()); } catch {} });
 
 $('billForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -559,6 +563,7 @@ $('billForm').addEventListener('submit', async e => {
     sampleFor = null;
     setPhoto(null); $('photo').value = ''; $('text').value = '';
     applyState(await api('GET', '/api/state'));
+    await loadMyBills();
   } catch (err) {
     out.replaceChildren(el('p', { class: 'err' }, ico('warn'), err.message));
   } finally {
@@ -587,19 +592,154 @@ function finishBoot() {
 }
 setTimeout(finishBoot, 9000);
 
-(async () => {
-  const t0 = performance.now();
-  health = await init();
-  $('bootMsg').textContent = 'Loading ward signals';
+/* ---------- sign-in flow ---------- */
+function showLogin(message) {
+  stopPolling();
+  ME = null;
+  $('app').hidden = true;
+  $('login').hidden = false;
+  const err = $('lgErr');
+  err.hidden = !message;
+  if (message) err.replaceChildren(ico('warn'), message);
+  finishBoot();
+  setTimeout(() => $('lgUser').focus(), 50);
+}
+
+function applyPerms() {
+  document.querySelectorAll('[data-perm]').forEach(n => { n.hidden = !n.dataset.perm.split(' ').some(p => canDo(p)); });
+  $('userAvatar').textContent = initials(ME.name);
+  $('userName').textContent = ME.name;
+  $('userRole').textContent = ME.roleLabel + (ME.ward ? ` · ${ME.ward}` : '');
+  $('menuName').textContent = ME.name;
+  $('menuUser').textContent = `@${ME.username}`;
+  document.body.dataset.role = ME.role;
+}
+
+let pages = null;
+async function start(user) {
+  ME = user;
+  $('login').hidden = true;
+  $('app').hidden = false;
+  applyPerms();
   try {
     applyState(await api('GET', '/api/state'));
     fillWardSelect();
-    if (apiModule.mode !== 'online') $('photoNote').textContent = 'Photo scanning needs the AWS backend. Offline, type the medicines or use a sample bill.';
+    if (apiModule.mode !== 'online' || !health.ocr) $('photoNote').textContent = apiModule.mode !== 'online' ? 'Photo scanning needs the AWS backend. Offline, type the medicines or use a sample bill.' : 'Photo scanning is off on this server. Type the medicines or use a sample bill.';
   } catch (err) {
+    if (!ME) return;
     $('dateText').textContent = 'Could not load';
     toast(err.message, 'error');
   }
-  setTimeout(finishBoot, Math.max(0, 450 - (performance.now() - t0)));
+  pages ||= initPages({
+    api, getState: () => S, getUser: () => ME, canDo, synLabel, synShort, fmtIso, fmtDate,
+    wardName: id => (ward(id) || { name: id }).name,
+    refresh: async () => applyState(await api('GET', '/api/state')),
+    openAlert: (w, s) => { follow = false; sel = { ward: w, syndrome: s }; location.hash = '#/overview'; render(); }
+  });
+  showView();
+  loadMyBills();
+  startPolling();
+  finishBoot();
+}
+
+/* Keep dashboards current while someone else runs the replay or reports data. */
+let pollTimer = null;
+function startPolling() {
+  stopPolling();
+  pollTimer = setInterval(async () => {
+    if (!ME || playing || busy || document.visibilityState !== 'visible') return;
+    if (!canDo('dashboard') || !['overview', 'history'].includes(currentView)) return;
+    try {
+      const next = await api('GET', '/api/state');
+      const sig = st => `${st.day}|${st.stats.billsAnalysed}|${st.events.length}|${st.stats.activeAlerts}|${JSON.stringify(st.feedback.labels)}|${JSON.stringify(st.hospitalReported || {}).length}`;
+      if (!S || S.slim || sig(next) !== sig(S)) applyState(next);
+    } catch {}
+  }, 5000);
+}
+function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
+
+addEventListener('auth:expired', () => { if (ME) showLogin('Your session has ended. Please sign in again.'); });
+
+function signOut() {
+  setToken('');
+  location.hash = '';
+  location.reload();
+}
+
+/* login form */
+const demoBox = $('demoAccounts');
+const DEMO_ICON = { admin: 'shield', gov: 'dash', chemist: 'bill', hospital: 'hospital' };
+const DEMO_LABEL = { admin: 'Super admin', gov: 'Government', chemist: 'Chemist', hospital: 'Hospital' };
+for (const u of DEMO_USERS) {
+  demoBox.append(el('button', {
+    type: 'button', class: `demo-acc ${u.role}`, onclick: () => {
+      $('lgUser').value = u.username; $('lgPass').value = u.password;
+      $('lgErr').hidden = true;
+      $('lgSubmit').focus();
+    }
+  }, el('span', { class: 'demo-ico' }, ico(DEMO_ICON[u.role])), el('span', {}, el('b', { text: DEMO_LABEL[u.role] }), el('small', { text: u.username }))));
+}
+$('lgPeek').addEventListener('click', () => {
+  const p = $('lgPass');
+  p.type = p.type === 'password' ? 'text' : 'password';
+  $('lgPeek').setAttribute('aria-label', p.type === 'password' ? 'Show password' : 'Hide password');
+  $('lgPeek').classList.toggle('on', p.type === 'text');
+});
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const username = $('lgUser').value.trim(), password = $('lgPass').value;
+  const err = $('lgErr');
+  if (!username || !password) { err.hidden = false; err.replaceChildren(ico('warn'), 'Enter your username and password.'); return; }
+  err.hidden = true;
+  await withBusy($('lgSubmit'), 'Signing in', async () => {
+    try {
+      const r = await api('POST', '/api/auth/login', { body: { username, password } });
+      setToken(r.token, $('lgRemember').checked);
+      $('lgPass').value = '';
+      await start(r.user);
+      toast(`Signed in as ${r.user.name}`);
+    } catch (ex) {
+      err.hidden = false; err.replaceChildren(ico('warn'), ex.message);
+      $('loginForm').classList.remove('shake'); void $('loginForm').offsetWidth; $('loginForm').classList.add('shake');
+    }
+  });
+});
+
+/* user menu */
+const menu = $('userMenu'), userBtn = $('userBtn');
+function toggleMenu(open = menu.hidden) { menu.hidden = !open; userBtn.setAttribute('aria-expanded', String(open)); }
+userBtn.addEventListener('click', e => { e.stopPropagation(); toggleMenu(); });
+document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) toggleMenu(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) toggleMenu(false); });
+$('menuLogout').addEventListener('click', signOut);
+$('menuPassword').addEventListener('click', async () => {
+  toggleMenu(false);
+  const done = await modal({
+    title: 'Change password', confirm: 'Update password',
+    fields: [
+      { name: 'password', label: 'New password', type: 'password', autocomplete: 'new-password', hint: 'At least 8 characters, with a letter and a number.' },
+      { name: 'confirm', label: 'Confirm new password', type: 'password', autocomplete: 'new-password' }
+    ],
+    onSubmit: async v => {
+      if (v.password !== v.confirm) throw new Error('The two passwords do not match.');
+      await api('POST', '/api/users/password', { body: { username: ME.username, password: v.password } });
+      return true;
+    }
+  });
+  if (done) toast('Password updated.');
+});
+
+(async () => {
+  health = await init();
+  $('bootMsg').textContent = 'Checking your session';
+  if (hasToken()) {
+    try {
+      const { user } = await api('GET', '/api/auth/me');
+      await start(user);
+      return;
+    } catch {}
+  }
+  showLogin();
 })();
 
 /* drag and drop a bill photo */
@@ -615,7 +755,7 @@ drop.addEventListener('drop', async e => {
 
 /* space bar plays / pauses on the overview */
 addEventListener('keydown', e => {
-  if (e.code !== 'Space' || e.repeat || !S) return;
+  if (e.code !== 'Space' || e.repeat || !S || !canDo('sim')) return;
   if (e.target.closest('input, textarea, select, button, a, summary, [contenteditable]')) return;
   if (document.querySelector('[data-view="overview"]').hidden) return;
   e.preventDefault();

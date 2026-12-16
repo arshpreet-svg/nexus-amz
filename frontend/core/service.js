@@ -6,6 +6,7 @@ import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicine
 import { WARDS, WARD_IDS, wardById } from './wards.js';
 import { templateAdvice } from './advice.js';
 import { buildExplain } from './explain.js';
+import { createAuth, publicUser, validateNewUser, passwordProblem, hashPassword, ROLES } from './auth.js';
 
 const DEDUPE_MS = 10_000;
 
@@ -34,7 +35,27 @@ export class HttpError extends Error {
 const MAX_LINES = 60, MAX_LINE_LEN = 120;
 const clampDay = d => Math.max(0, Math.min(SEASON.days - 1, d));
 
-export function createService({ store, ocr = null, ai = null, notify = null, log = console, mode = 'aws' }) {
+export function createService({ store, ocr = null, ai = null, notify = null, log = console, mode = 'aws', authSecret = null }) {
+  const auth = createAuth({ store, secret: authSecret });
+
+  async function audit(actor, action, detail = '') {
+    if (!store.putAudit) return;
+    try {
+      await store.putAudit({ at: new Date().toISOString(), actor: actor ? actor.username : 'system', role: actor ? actor.role : 'system', action, detail: String(detail).slice(0, 300) });
+    } catch (err) { log.error('audit write failed', err); }
+  }
+
+  async function reportedHospital(runId) {
+    const out = {};
+    if (!store.getHospital) return out;
+    for (const r of await store.getHospital(runId)) {
+      const w = (out[r.ward] ||= {}), s = (w[r.syndrome] ||= {});
+      s[r.day] = (s[r.day] || 0) + r.cases;
+    }
+    return out;
+  }
+  const hospitalFnFor = rep => (w, s, d) => hospitalCases(w, s, d) + ((rep[w] && rep[w][s] && rep[w][s][d]) || 0);
+
   async function reset() {
     await store.replaceDays(generateSeason());
     const meta = { currentDay: SEASON.firstPlayableDay, runId: Date.now().toString(36), seededAt: new Date().toISOString() };
@@ -59,18 +80,21 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const meta = await getMeta();
     const mult = await adjustments(meta.runId);
     const items = await store.getDays();
-    const R = analyze(items, day, hospitalCases, detectorFor(mult));
+    const rep = await reportedHospital(meta.runId);
+    const R = analyze(items, day, hospitalFnFor(rep), detectorFor(mult));
     R.adjust = mult;
+    R.reported = rep;
     return R;
   }
 
-  function hospitalMatrix(day) {
+  function hospitalMatrix(day, rep = {}) {
+    const fn = hospitalFnFor(rep);
     const out = {};
     for (const w of WARD_IDS) {
       out[w] = {};
       for (const s of SYNDROME_IDS) {
         const a = [];
-        for (let d = 0; d <= day; d++) a.push(hospitalCases(w, s, d));
+        for (let d = 0; d <= day; d++) a.push(fn(w, s, d));
         out[w][s] = a;
       }
     }
@@ -102,7 +126,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
           labels: labelRows, scale: (R.adjust || {})[e.ward] || null, syndromeLabel: syndromeById(e.syndrome).label, wardName: wardById(e.ward).name, dateOf: prettyDate, day
         })
       })),
-      counts: shown.counts, totals: publicTotals(R.totals), hospital: hospitalMatrix(day),
+      counts: shown.counts, totals: publicTotals(R.totals), hospital: hospitalMatrix(day, R.reported), hospitalReported: R.reported,
       privacy: { minCell: MIN_CELL, hiddenCells: shown.hidden, totalsRoundedTo: TOTAL_STEP, derivedFieldsMasked: true, liveFeed: privileged },
       feedback: { labels: Object.fromEntries(labelRows.map(l => [`${l.ward}|${l.syndrome}|${l.onset}`, l.verdict])), thresholdScale: R.adjust || {} },
       stats: {
@@ -141,6 +165,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
           try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
         }
         sent.push({ ward: e.ward, syndrome: e.syndrome, onset: e.onset, stage, subject });
+        await audit(null, 'alert.sent', `${subject} (${dayToDate(day)})`);
       }
     }
     return sent;
@@ -176,7 +201,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { notified, state: await state(meta.currentDay) };
   }
 
-  async function addBill({ ward, text, image }, { trusted = true } = {}) {
+  async function addBill({ ward, text, image }, { trusted = true, by = null } = {}) {
     if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
     let lines = [], source = 'typed';
     if (image) {
@@ -218,7 +243,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     if (trusted) await store.incrementDay(ward, meta.currentDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome), pairKeys(syndromes));
     await store.putBill({
       at: new Date().toISOString(), ward, day: meta.currentDay, source,
-      medicines: items.map(i => i.generic), syndromes, ...(trusted ? {} : { held: true })
+      medicines: items.map(i => i.generic), syndromes, ...(trusted ? {} : { held: true }), ...(by ? { by } : {})
     });
     return {
       ward, day: meta.currentDay, date: dayToDate(meta.currentDay), source, aiUsed,
@@ -266,5 +291,81 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     };
   }
 
-  return { reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label };
+  async function myBills(username, n = 20) {
+    const all = await store.recentBills(200);
+    return all.filter(b => b.by === username).slice(0, n);
+  }
+
+  async function addHospitalReport({ ward, day, cases }, user) {
+    if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
+    if (!cases || typeof cases !== 'object') throw new HttpError(400, 'Enter case counts');
+    const meta = await getMeta();
+    const d = day === undefined || day === null || day === '' ? meta.currentDay : Number(day);
+    if (!Number.isInteger(d) || d > meta.currentDay || d < Math.max(0, meta.currentDay - 13)) throw new HttpError(400, 'Report date must be within the last 14 days');
+    const rows = [];
+    for (const s of SYNDROME_IDS) {
+      const v = cases[s];
+      if (v === undefined || v === null || v === '') continue;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 5000) throw new HttpError(400, `${syndromeById(s).label}: enter a whole number from 0 to 5000`);
+      rows.push({ syndrome: s, cases: n });
+    }
+    if (!rows.length) throw new HttpError(400, 'Enter at least one case count');
+    const at = new Date().toISOString();
+    for (const r of rows) await store.putHospital({ runId: meta.runId, ward, day: d, syndrome: r.syndrome, cases: r.cases, by: user.username, at });
+    const total = rows.reduce((a, r) => a + r.cases, 0);
+    await audit(user, 'hospital.report', `Ward ${ward}, ${dayToDate(d)}: ${total} cases across ${rows.length} groups`);
+    return { ward, day: d, date: dayToDate(d), rows, total };
+  }
+
+  async function hospitalReports(username = null) {
+    const meta = await getMeta();
+    const rows = store.getHospital ? await store.getHospital(meta.runId) : [];
+    return rows.filter(r => !username || r.by === username)
+      .sort((a, b) => (b.at > a.at ? 1 : b.at < a.at ? -1 : 0) || b.day - a.day)
+      .slice(0, 100)
+      .map(r => ({ ward: r.ward, day: r.day, date: dayToDate(r.day), syndrome: r.syndrome, cases: r.cases, by: r.by, at: r.at }));
+  }
+
+  async function listUsers() {
+    await auth.seed();
+    return (await store.listUsers()).map(publicUser).sort((a, b) => a.role.localeCompare(b.role) || a.username.localeCompare(b.username));
+  }
+
+  async function createUser(input, actor) {
+    await auth.seed();
+    const u = { ...input, username: typeof input.username === 'string' ? input.username.trim().toLowerCase() : input.username, name: typeof input.name === 'string' ? input.name.trim() : input.name };
+    const problem = validateNewUser(u, w => !!wardById(w));
+    if (problem) throw new HttpError(400, problem);
+    const record = { username: u.username, name: u.name, role: u.role, ...(u.role === 'chemist' || u.role === 'hospital' ? { ward: u.ward } : {}), hash: await hashPassword(u.password), createdAt: new Date().toISOString() };
+    if (!(await store.putUser(record, { onlyIfNew: true }))) throw new HttpError(409, 'That username is already taken');
+    await audit(actor, 'user.create', `${record.username} (${ROLES[record.role].label})`);
+    return publicUser(record);
+  }
+
+  async function deleteUser(username, actor) {
+    if (username === actor.username) throw new HttpError(400, 'You cannot delete your own account');
+    const u = await store.getUser(username);
+    if (!u) throw new HttpError(404, 'No such user');
+    if (u.role === 'admin' && (await store.listUsers()).filter(x => x.role === 'admin').length <= 1) throw new HttpError(400, 'At least one super admin must remain');
+    await store.deleteUser(username);
+    await audit(actor, 'user.delete', username);
+    return { ok: true };
+  }
+
+  async function setPassword(username, password, actor) {
+    const u = await store.getUser(username);
+    if (!u) throw new HttpError(404, 'No such user');
+    const problem = passwordProblem(password);
+    if (problem) throw new HttpError(400, problem);
+    await store.putUser({ ...u, hash: await hashPassword(password) });
+    await audit(actor, 'user.password', username);
+    return { ok: true };
+  }
+
+  async function auditLog(n = 100) {
+    return store.listAudit ? store.listAudit(n) : [];
+  }
+
+  return { reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }

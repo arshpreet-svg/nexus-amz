@@ -6,6 +6,20 @@ const BASE = (typeof window !== 'undefined' && window.AUSHADH_API_BASE) || '';
 let offline = null;
 export let mode = 'checking';
 
+const TOKEN_KEY = 'aushadhToken';
+function readToken() {
+  try { return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+}
+let token = readToken();
+export function setToken(t, remember = false) {
+  token = t || '';
+  try {
+    sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY);
+    if (t) (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, t);
+  } catch {}
+}
+export const hasToken = () => !!token;
+
 function demoKey() {
   try {
     const m = /[#&]key=([^&]+)/.exec(location.hash);
@@ -32,7 +46,6 @@ export async function init() {
   try {
     let j;
     try { j = await health(); } catch { j = await health(); }
-    if (j.simLocked) throw new Error('locked');
     mode = 'online';
     return j;
   } catch {
@@ -42,10 +55,17 @@ export async function init() {
   }
 }
 
+function expired(status, path) {
+  if (status === 401 && path !== '/api/auth/login') {
+    setToken('');
+    dispatchEvent(new CustomEvent('auth:expired'));
+  }
+}
+
 export async function api(method, path, { query, body } = {}) {
   if (mode === 'offline') {
-    const res = await route(offline, method, path, query || {}, body || {});
-    if (res.status >= 400) throw new Error(res.body.error || 'Request failed');
+    const res = await route(offline, method, path, query || {}, body || {}, { token });
+    if (res.status >= 400) { expired(res.status, path); throw new Error(res.body.error || 'Request failed'); }
     return res.body;
   }
   const qs = query ? '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null)) : '';
@@ -53,7 +73,12 @@ export async function api(method, path, { query, body } = {}) {
   try {
     r = await fetch(BASE + path + qs, {
       method, cache: 'no-store',
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(KEY ? { 'x-demo-key': KEY } : {}), ...(chemistCode() ? { 'x-chemist-code': chemistCode() } : {}) },
+      headers: {
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(KEY ? { 'x-demo-key': KEY } : {}),
+        ...(chemistCode() ? { 'x-chemist-code': chemistCode() } : {})
+      },
       body: body ? JSON.stringify(body) : undefined
     });
   } catch {
@@ -61,6 +86,6 @@ export async function api(method, path, { query, body } = {}) {
   }
   let data;
   try { data = await r.json(); } catch { data = { error: r.status === 413 ? 'That photo is too large.' : 'Unexpected response from the server.' }; }
-  if (!r.ok) throw new Error(data.error || 'Request failed (' + r.status + ')');
+  if (!r.ok) { expired(r.status, path); throw new Error(data.error || 'Request failed (' + r.status + ')'); }
   return data;
 }
