@@ -157,4 +157,7 @@ function renderRealCheck(R) {
 fetch('evidence.json', { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : Promise.reject(new Error('missing'))))
   .then(E => { render(E); return fetch('realcheck.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).then(R => { if (R) renderRealCheck(R); }).catch(() => {}); })
-  .catch(() => { $('proof').closest('.proof')?.remove(); });
+  .catch(() => {
+    $('proof')?.remove();
+    $('evBody').replaceChildren(el('div', { class: 'card empty' }, el('b', { text: 'Evaluation data not available' }), el('span', { text: 'Run node scripts/evidence.mjs to generate it.' })));
+  });

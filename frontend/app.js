@@ -42,38 +42,89 @@ const synLabel = id => (S.syndromes.find(s => s.id === id) || { label: id }).lab
 const synShort = id => (S.syndromes.find(s => s.id === id) || { short: id }).short;
 const ward = id => S.wards.find(w => w.id === id);
 
+function ico(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  u.setAttribute('href', '#i-' + name);
+  s.append(u);
+  return s;
+}
+
 let toastTimer;
-function toast(msg) {
+function toast(msg, kind = 'ok') {
   const t = $('toast');
-  t.textContent = msg; t.hidden = false;
+  t.className = 'toast' + (kind === 'alert' ? ' alert' : '');
+  t.replaceChildren(ico(kind === 'alert' ? 'bell' : kind === 'error' ? 'warn' : 'check'), el('span', { text: msg }));
+  t.hidden = false;
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 5200);
 }
 
+/* ---------- views ---------- */
+const VIEWS = { overview: 'Overview', report: 'Chemist portal', evidence: 'Evaluation', method: 'How it works' };
+function showView() {
+  const m = /^#\/(\w+)/.exec(location.hash);
+  const v = m && VIEWS[m[1]] ? m[1] : 'overview';
+  document.querySelectorAll('.view').forEach(s => { s.hidden = s.dataset.view !== v; });
+  document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('viewTitle').textContent = VIEWS[v];
+  document.title = `${VIEWS[v]} · Aushadh Radar`;
+  if (v === 'overview' && S) requestAnimationFrame(renderDetailChartOnly);
+}
+addEventListener('hashchange', () => { showView(); scrollTo({ top: 0 }); });
+showView();
+
+function setText(id, text) {
+  const n = $(id);
+  if (n.textContent === String(text)) return;
+  n.textContent = text;
+  n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump');
+}
+
+function renderStatus(online, onAws) {
+  const rows = [
+    ['API', online ? (onAws ? 'AWS Lambda' : 'Local server') : 'In browser', online],
+    ['Textract OCR', health.ocr ? 'On' : 'Off', health.ocr],
+    ['Bedrock · Claude', health.ai ? 'On' : 'Off', health.ai],
+    ['SNS alerts', health.notify ? 'On' : 'Off', health.notify]
+  ];
+  $('services').replaceChildren(...rows.map(([k, v, on]) => el('li', {}, el('span', { class: 'dot' + (on ? ' on' : online ? '' : ' warn') }), k, el('small', { text: v }))));
+  if (!online) $('services').append(el('li', { class: 'side-note', text: 'Offline demo: the full pipeline runs in your browser.' }));
+}
+
+let lastSync = null;
 function render() {
   if (!S) return;
   const online = apiModule.mode === 'online';
   const onAws = online && health.mode === 'aws';
-  $('mode').textContent = onAws ? 'Live on AWS' : online ? 'Local server' : 'Offline demo (in browser)';
-  $('mode').className = 'mode' + (onAws ? ' live' : '');
+  const mode = $('mode');
+  mode.dataset.state = onAws ? 'aws' : online ? 'local' : 'offline';
+  mode.querySelector('span').textContent = onAws ? 'Live on AWS' : online ? 'Local server' : 'Offline demo';
   $('dateText').textContent = fmtDate(S.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  $('dayLabel').textContent = `Day ${S.day + 1} of ${S.maxDay + 1} · Monsoon 2026, simulated replay`;
+  $('dayLabel').textContent = `Day ${S.day + 1} of ${S.maxDay + 1} · Monsoon 2026 replay`;
   const range = $('dayRange');
   range.min = S.firstDay; range.max = S.maxDay; range.value = S.day;
-  $('rangeLabel').textContent = fmtDate(S.day);
+  range.style.setProperty('--pct', `${((S.day - S.firstDay) / Math.max(1, S.maxDay - S.firstDay)) * 100}%`);
+  $('rangeLabel').textContent = `${fmtDate(S.firstDay)} – ${fmtDate(S.maxDay)}`;
+  if (lastSync) $('lastSync').textContent = `Synced ${lastSync.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   $('next').disabled = busy || S.day >= S.maxDay;
+  $('reset').disabled = busy;
   $('play').disabled = S.day >= S.maxDay && !playing;
-  $('play').querySelector('span').textContent = playing ? 'Pause' : 'Play season';
+  $('play').querySelector('span').textContent = playing ? 'Pause' : S.day >= S.maxDay ? 'Season ended' : 'Play season';
+  $('play').querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play');
 
-  $('kLead').textContent = S.stats.avgLeadDays == null ? '–' : `${S.stats.avgLeadDays} days`;
-  $('kActive').textContent = S.stats.activeAlerts;
-  $('kBills').textContent = fmtNum(S.stats.billsAnalysed);
-  $('kWards').textContent = S.stats.wardsMonitored;
+  setText('kLead', S.stats.avgLeadDays == null ? '–' : `${S.stats.avgLeadDays} days`);
+  setText('kActive', S.stats.activeAlerts);
+  setText('kBills', fmtNum(S.stats.billsAnalysed));
+  setText('kWards', S.stats.wardsMonitored);
+  const nav = $('navAlerts');
+  nav.hidden = !S.stats.activeAlerts;
+  nav.textContent = S.stats.activeAlerts;
 
   renderChips(); renderMap(); renderAlerts(); renderDetail(); renderFeed();
-  $('services').textContent = online
-    ? `Textract ${health.ocr ? 'on' : 'off'} · Bedrock ${health.ai ? 'on' : 'off'} · SNS alerts ${health.notify ? 'on' : 'off'}`
-    : 'Offline mode: photo scanning and AI need the AWS backend';
+  renderStatus(online, onAws);
 }
 
 function renderChips() {
@@ -96,7 +147,7 @@ function tileInfo(w) {
 
 function renderMap() {
   const map = $('map');
-  map.querySelectorAll('.tile').forEach(t => t.remove());
+  map.querySelectorAll('.tile, .sk-tile').forEach(t => t.remove());
   for (const w of S.wards) {
     const info = tileInfo(w);
     const lv = info.level === 'normal' ? '' : `${LEVEL_NAME[info.level]} · ${synShort(info.syndrome)}${info.ratio == null ? '' : ` ×${info.ratio}`}`;
@@ -129,7 +180,7 @@ function renderAlerts() {
   const watches = S.wards.filter(w => w.top.level === 'watch');
   $('alertsSub').textContent = `${active.length} active · ${past.length} ended · ${watches.length} on watch`;
   if (!S.events.length) {
-    box.append(el('div', { class: 'empty', text: 'No alerts yet. Every ward is within its normal range. Press Play season to watch the monsoon unfold.' }));
+    box.append(el('div', { class: 'empty' }, ico('shield'), el('b', { text: 'All wards within normal range' }), el('span', { text: 'Press Play season to replay the monsoon day by day.' })));
   }
   for (const e of [...active, ...past].slice(0, 8)) {
     const w = ward(e.ward);
@@ -151,7 +202,7 @@ function renderAlerts() {
     ));
   }
   if (watches.length) {
-    box.append(el('p', { class: 'note', text: 'On watch: ' + watches.map(w => `${w.id} ${synShort(w.top.syndrome)}`).join(', ') }));
+    box.append(el('p', { class: 'watch-note', text: 'On watch: ' + watches.map(w => `${w.id} ${synShort(w.top.syndrome)}`).join(', ') }));
   }
 }
 
@@ -185,7 +236,29 @@ function renderDetail() {
   renderExplain(ev);
   renderImpact(sc, ev);
   renderAdvisory(sc, ev);
+  renderTabs();
 }
+
+let activeTab = 'explainBox';
+function renderTabs() {
+  const bar = $('detailTabs');
+  const btns = [...bar.querySelectorAll('[data-tab]')];
+  const avail = btns.filter(b => !$(b.dataset.tab).hidden).map(b => b.dataset.tab);
+  bar.hidden = !avail.length;
+  if (!avail.includes(activeTab)) activeTab = avail[0];
+  for (const b of btns) {
+    const id = b.dataset.tab;
+    b.classList.toggle('off', !avail.includes(id));
+    b.setAttribute('aria-selected', String(id === activeTab));
+    $(id).classList.toggle('tab-off', id !== activeTab);
+  }
+}
+$('detailTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  activeTab = b.dataset.tab;
+  renderTabs();
+});
 
 async function renderAdvisory(sc, ev) {
   const box = $('advisoryBox');
@@ -194,21 +267,20 @@ async function renderAdvisory(sc, ev) {
   box.hidden = false;
   const key = `${sel.ward}|${sel.syndrome}|${S.day}`;
   const target = $('advisory');
-  if (adviceCache.has(key)) {
-    const a = adviceCache.get(key);
+  const src = $('advSource');
+  const show = a => {
     target.textContent = a.text;
-    $('advSource').textContent = a.source === 'ai' ? 'Written by Claude on Amazon Bedrock' : 'Standard protocol';
-    return;
-  }
-  target.textContent = 'Preparing advisory…';
-  $('advSource').textContent = '';
+    src.className = 'badge' + (a.source === 'ai' ? ' ai' : '');
+    src.textContent = a.source === 'ai' ? 'Claude on Amazon Bedrock' : 'Standard protocol';
+    src.hidden = false;
+  };
+  if (adviceCache.has(key)) { show(adviceCache.get(key)); return; }
+  if (!target.querySelector('.sk')) target.replaceChildren(...['92%', '78%', '85%', '60%'].map(w => el('span', { class: 'sk sk-line', style: `width:${w}` })));
+  src.hidden = true;
   try {
     const a = await api('GET', '/api/advice', { query: { ward: sel.ward, syndrome: sel.syndrome, day: S.day } });
     adviceCache.set(key, a);
-    if (key === `${sel.ward}|${sel.syndrome}|${S.day}`) {
-      target.textContent = a.text;
-      $('advSource').textContent = a.source === 'ai' ? 'Written by Claude on Amazon Bedrock' : 'Standard protocol';
-    }
+    if (key === `${sel.ward}|${sel.syndrome}|${S.day}`) show(a);
   } catch (err) {
     target.textContent = 'Advisory unavailable: ' + err.message;
   }
@@ -235,6 +307,7 @@ function drawChart(ev, hoverX) {
   const svg = $('chart');
   const W = svg.clientWidth, H = svg.clientHeight;
   if (!W || !H) return;
+  $('figSk')?.remove();
   const xs = S.counts[sel.ward][sel.syndrome], hs = S.hospital[sel.ward][sel.syndrome];
   const n = xs.length;
   const m = { l: 34, r: 12, t: 26, b: 28 };
@@ -325,7 +398,7 @@ function renderFeedback(ev) {
     try {
       applyState(await api('POST', '/api/labels', { body: { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, verdict } }));
       toast(verdict === 'false' ? 'Marked as a false alarm. This ward will need a little more evidence before alerting.' : 'Marked as a real outbreak. Thank you.');
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message, 'error'); }
   };
   bar.hidden = false;
   bar.replaceChildren(...[
@@ -347,12 +420,14 @@ function renderFeed() {
   box.replaceChildren();
   if (!S.recentBills.length) {
     const live = !S.privacy || S.privacy.liveFeed !== false;
-    box.append(el('p', { class: 'muted', text: live ? 'No bills reported yet in this replay. Try the form, or use a sample bill.' : 'The live bill feed is shown to the demo operator only, to protect privacy.' }));
+    box.append(el('div', { class: 'feed-empty' }, ico(live ? 'bill' : 'shield'), el('span', { text: live ? 'No bills reported yet. Submit one with the form, or use a sample bill.' : 'The live bill feed is visible to the demo operator only, to protect privacy.' })));
     return;
   }
   for (const b of S.recentBills) {
-    const groups = b.syndromes.length ? b.syndromes.map(synShort).join(', ') : 'no tracked group';
-    box.append(el('div', {}, el('span', { text: `${b.held ? 'Held · ' : ''}Ward ${b.ward} · ${b.medicines.length} medicine${b.medicines.length === 1 ? '' : 's'} · ${b.source}` }), el('span', { class: 'gtag', text: groups })));
+    const groups = b.syndromes.length ? b.syndromes.map(synShort).join(', ') : 'Not tracked';
+    box.append(el('div', { class: 'feed-row' },
+      el('span', {}, el('b', { text: `Ward ${b.ward}` }), el('small', { text: `${b.held ? 'Held for verification · ' : ''}${b.medicines.length} medicine${b.medicines.length === 1 ? '' : 's'} · ${b.source === 'photo' ? 'photo' : 'typed'}` })),
+      el('span', { class: 'gtag' + (b.syndromes.length ? '' : ' none'), text: groups })));
   }
 }
 
@@ -366,7 +441,8 @@ function applyState(next, notified = []) {
       if (act) sel = { ward: act.ward, syndrome: act.syndrome };
     }
   }
-  for (const n of notified) toast(`Alert sent to ward team: ${synLabel(n.syndrome)} in ${n.ward} ${ward(n.ward).name}`);
+  for (const n of notified) toast(`Alert sent to ward team: ${synLabel(n.syndrome)} in ${n.ward} ${ward(n.ward).name}`, 'alert');
+  lastSync = new Date();
   render();
 }
 
@@ -383,14 +459,14 @@ async function play() {
       await step();
       await sleep(1100);
     }
-  } catch (err) { toast(err.message); }
+  } catch (err) { toast(err.message, 'error'); }
   playing = false; render();
 }
 
 async function guarded(fn) {
   if (busy) return;
   busy = true; render();
-  try { await fn(); } catch (err) { toast(err.message); }
+  try { await fn(); } catch (err) { toast(err.message, 'error'); }
   busy = false; render();
 }
 
@@ -430,7 +506,7 @@ $('photo').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0];
   if (!f) { setPhoto(null); return; }
   sampleFor = null;
-  try { setPhoto(await downscale(f)); $('text').value = ''; } catch (err) { setPhoto(null); toast(err.message); }
+  try { setPhoto(await downscale(f)); $('text').value = ''; } catch (err) { setPhoto(null); toast(err.message, 'error'); }
 });
 
 const WARD_SAMPLE = { 'M/E': 'gastro', 'K/E': 'dengue', 'P/N': 'lepto' };
@@ -454,9 +530,13 @@ $('billForm').addEventListener('submit', async e => {
   e.preventDefault();
   const out = $('billResult');
   const text = $('text').value.trim();
-  if (!photoData && !text) { out.replaceChildren(el('p', { class: 'err', text: 'Add a bill photo or type at least one medicine.' })); return; }
+  if (!photoData && !text) { out.replaceChildren(el('p', { class: 'err' }, ico('warn'), 'Add a bill photo or type at least one medicine.')); return; }
   const btn = $('submit');
-  btn.disabled = true; btn.textContent = photoData ? 'Reading the bill…' : 'Analysing…';
+  btn.disabled = true;
+  btn.replaceChildren(el('span', { class: 'spin', 'aria-hidden': 'true' }), el('span', { text: photoData ? 'Reading the bill' : 'Analysing' }));
+  out.replaceChildren(el('div', { class: 'result', style: 'background:var(--panel);border-color:var(--line)' },
+    el('span', { class: 'sk sk-line', style: 'width:55%;height:16px' }),
+    ...['80%', '70%', '75%'].map(w => el('span', { class: 'sk sk-line', style: `width:${w};margin-top:12px` }))));
   try {
     const body = { ward: $('ward').value, ...(photoData ? { image: photoData } : { text }) };
     let r, fellBack = false;
@@ -468,10 +548,10 @@ $('billForm').addEventListener('submit', async e => {
       fellBack = true;
     }
     const list = el('ul', {}, r.items.length
-      ? r.items.map(i => el('li', {}, el('span', { text: `${i.line} → ${i.generic}` }), el('span', { class: 'gtag', text: i.syndrome ? synShort(i.syndrome) : 'Not tracked' })))
+      ? r.items.map(i => el('li', {}, el('span', { text: `${i.line} → ${i.generic}` }), el('span', { class: 'gtag' + (i.syndrome ? '' : ' none'), text: i.syndrome ? synShort(i.syndrome) : 'Not tracked' })))
       : [el('li', {}, el('span', { text: 'No known medicines found on this bill.' }))]);
-    out.replaceChildren(el('div', { class: 'result' },
-      el('b', { text: r.held ? `Received for ward ${r.ward}. Held for verification: it is not counted until the chemist code is checked.` : r.syndromes.length ? `Counted for ward ${r.ward}: ${r.syndromes.map(synLabel).join(', ')}` : `Counted for ward ${r.ward} (no tracked symptom group)` }),
+    out.replaceChildren(el('div', { class: 'result' + (r.held ? ' held' : '') },
+      el('div', { class: 'result-head' }, ico(r.held ? 'clock' : 'check'), el('span', { text: r.held ? `Received for ward ${r.ward}. Held until the chemist code is verified.` : r.syndromes.length ? `Counted for ward ${r.ward}: ${r.syndromes.map(synLabel).join(', ')}` : `Counted for ward ${r.ward} (no tracked symptom group)` })),
       list,
       el('p', { class: 'note', text: `${r.linesRead} lines read from the ${r.source === 'photo' ? 'photo with Amazon Textract' : 'typed list'}${r.aiUsed ? ', unknown names checked by Claude on Amazon Bedrock' : ''}. ${r.ignoredLines} non-medicine lines ignored. Day: ${fmtIso(r.date)}.` })
     ));
@@ -480,9 +560,9 @@ $('billForm').addEventListener('submit', async e => {
     setPhoto(null); $('photo').value = ''; $('text').value = '';
     applyState(await api('GET', '/api/state'));
   } catch (err) {
-    out.replaceChildren(el('p', { class: 'err', text: err.message }));
+    out.replaceChildren(el('p', { class: 'err' }, ico('warn'), err.message));
   } finally {
-    btn.disabled = false; btn.textContent = 'Analyse and report';
+    btn.disabled = false; btn.replaceChildren(el('span', { text: 'Analyse and report' }));
   }
 });
 
@@ -494,20 +574,53 @@ $('revealBox').addEventListener('toggle', async e => {
     ul.append(el('li', { class: 'muted', text: sc.note }));
     for (const o of sc.outbreaks) ul.append(el('li', { text: `${fmtIso(o.startDate)}: ${o.story} (ward ${o.ward}, ${synLabel(o.syndrome)})` }));
     for (const v of sc.reportingChanges) ul.append(el('li', { text: `${fmtIso(v.fromDate)}: ${v.story}. Not an outbreak; the radar should stay quiet.` }));
-  } catch (err) { toast(err.message); }
+  } catch (err) { toast(err.message, 'error'); }
 });
 
+for (let i = 0; i < 24; i++) $('map').append(el('div', { class: 'sk sk-tile', 'aria-hidden': 'true' }));
+
+function finishBoot() {
+  const b = $('boot');
+  if (!b || b.classList.contains('done')) return;
+  b.classList.add('done');
+  setTimeout(() => b.remove(), 400);
+}
+setTimeout(finishBoot, 9000);
+
 (async () => {
+  const t0 = performance.now();
   health = await init();
+  $('bootMsg').textContent = 'Loading ward signals';
   try {
     applyState(await api('GET', '/api/state'));
     fillWardSelect();
-    if (apiModule.mode !== 'online') $('photoNote').textContent = 'Photo scanning needs the AWS backend. In offline mode, type the medicines or use a sample bill.';
+    if (apiModule.mode !== 'online') $('photoNote').textContent = 'Photo scanning needs the AWS backend. Offline, type the medicines or use a sample bill.';
   } catch (err) {
     $('dateText').textContent = 'Could not load';
-    toast(err.message);
+    toast(err.message, 'error');
   }
+  setTimeout(finishBoot, Math.max(0, 450 - (performance.now() - t0)));
 })();
+
+/* drag and drop a bill photo */
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', async e => {
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!f || !f.type.startsWith('image/')) return;
+  sampleFor = null;
+  try { setPhoto(await downscale(f)); $('text').value = ''; } catch (err) { setPhoto(null); toast(err.message, 'error'); }
+});
+
+/* space bar plays / pauses on the overview */
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || !S) return;
+  if (e.target.closest('input, textarea, select, button, a, summary, [contenteditable]')) return;
+  if (document.querySelector('[data-view="overview"]').hidden) return;
+  e.preventDefault();
+  play();
+});
 
 let impactEffect = IMPACT_DEFAULTS.effectiveness;
 
