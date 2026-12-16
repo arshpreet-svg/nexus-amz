@@ -297,7 +297,9 @@ function renderDetail() {
   drawChart(ev);
   renderFeedback(ev);
   const pv = S.privacy;
-  $('privacyNote').textContent = pv && pv.hiddenCells ? `Daily counts below ${pv.minCell} are hidden to protect privacy and left as gaps in the line. The detector still uses the true counts.` : '';
+  const hiddenHere = S.counts[sel.ward][sel.syndrome].some(v => v === null);
+  $('privacyNote').textContent = hiddenHere ? `Days with fewer than ${pv.minCell} bills sit in the shaded band as hollow points, so small counts stay private. The detector still uses the exact figures.` : '';
+  $('legendHidden').hidden = !hiddenHere;
   const facts = $('facts');
   facts.replaceChildren(
     el('div', {}, el('b', { text: sc.recent == null ? `under ${S.privacy.minCell}` : `${sc.recent}` }), 'bills in last 3 days'),
@@ -358,14 +360,16 @@ async function renderAdvisory(sc, ev) {
   }
 }
 
-function baselineBand(xs, t) {
+// Normal range for day t from the 14 days ending 3 days earlier. Hidden small counts are treated as
+// half the privacy threshold here, only to draw the band; exact values never leave the server.
+function baselineBand(xs, t, hiddenAs) {
   const b0 = t - WINDOW - BASELINE + 1, b1 = t - WINDOW;
   if (b0 < 0) return null;
-  for (let d = b0; d <= b1; d++) if (xs[d] === null) return null;
-  let s = 0; for (let d = b0; d <= b1; d++) s += xs[d];
+  const v = d => (xs[d] === null ? hiddenAs : xs[d]);
+  let s = 0; for (let d = b0; d <= b1; d++) s += v(d);
   const mu = s / BASELINE;
-  let v = 0; for (let d = b0; d <= b1; d++) v += (xs[d] - mu) ** 2;
-  const sd = Math.max(Math.sqrt(v / (BASELINE - 1)), Math.sqrt(Math.max(mu, 1)));
+  let q = 0; for (let d = b0; d <= b1; d++) q += (v(d) - mu) ** 2;
+  const sd = Math.max(Math.sqrt(q / (BASELINE - 1)), Math.sqrt(Math.max(mu, 1)));
   return [Math.max(0, mu - 2 * sd), mu + 2 * sd];
 }
 
@@ -373,6 +377,43 @@ const probe = document.createElement('span');
 probe.style.display = 'none';
 document.body.append(probe);
 function resolveColor(name) { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }
+
+// Monotone cubic segments (Fritsch–Carlson): smooth, never overshoots the data.
+function monotoneSegments(pts) {
+  const n = pts.length;
+  if (n < 2) return [];
+  const dx = [], sl = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; sl[i] = (pts[i + 1][1] - pts[i][1]) / (dx[i] || 1); }
+  const t = new Array(n);
+  t[0] = sl[0]; t[n - 1] = sl[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = sl[i - 1] * sl[i] <= 0 ? 0 : (sl[i - 1] + sl[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (sl[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / sl[i], b = t[i + 1] / sl[i], h = a * a + b * b;
+    if (h > 9) { const k = 3 / Math.sqrt(h); t[i] = k * a * sl[i]; t[i + 1] = k * b * sl[i]; }
+  }
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], h = dx[i] / 3;
+    out.push({ i, d: `M${x0.toFixed(1)},${y0.toFixed(1)} C${(x0 + h).toFixed(1)},${(y0 + t[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)},${(y1 - t[i + 1] * h).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`, c: `C${(x0 + h).toFixed(1)},${(y0 + t[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)},${(y1 - t[i + 1] * h).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}` });
+  }
+  return out;
+}
+const smoothPath = pts => (pts.length ? `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}` + monotoneSegments(pts).map(g => g.c).join('') : '');
+
+function niceStep(max, target = 4) {
+  const raw = max / target, p = 10 ** Math.floor(Math.log10(raw));
+  const f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
+// Small label with a rounded background, kept inside the plot.
+function pill(x, y, text, fg, bg, W, align = 'start') {
+  const w = text.length * 6.4 + 14, h = 19;
+  let x0 = align === 'middle' ? x - w / 2 : align === 'end' ? x - w : x;
+  x0 = Math.max(2, Math.min(W - w - 2, x0));
+  return `<g class="pill-label"><rect x="${x0.toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="9.5" fill="${bg}"/><text x="${(x0 + w / 2).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" style="fill:${fg};font-weight:700;stroke:none">${text}</text></g>`;
+}
 
 let chartGeom = null;
 function drawChart(ev, hoverX) {
@@ -382,74 +423,107 @@ function drawChart(ev, hoverX) {
   $('figSk')?.remove();
   const xs = S.counts[sel.ward][sel.syndrome], hs = S.hospital[sel.ward][sel.syndrome];
   const n = xs.length;
-  const m = { l: 34, r: 12, t: 26, b: 28 };
+  const minCell = (S.privacy && S.privacy.minCell) || 5;
+  const hiddenY = minCell / 2;
+  const anyHidden = xs.some(v => v === null);
+  const m = { l: 38, r: 18, t: ev ? 40 : 14, b: 28 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
-  let max = 4;
-  for (let d = 0; d < n; d++) max = Math.max(max, xs[d] ?? 0, hs[d]);
+
   const bands = [];
   const freezeAt = ev ? ev.onset : Infinity;
-  for (let d = 0; d < n; d++) {
-    const b = d > freezeAt ? bands[freezeAt] || baselineBand(xs, d) : baselineBand(xs, d);
-    bands.push(b); if (b) max = Math.max(max, b[1]);
-  }
-  const step = max > 40 ? 10 : max > 16 ? 5 : 2;
-  const yMax = Math.ceil(max * 1.1 / step) * step;
-  const span = Math.max(S.maxDay, 1);
+  for (let d = 0; d < n; d++) bands.push(d > freezeAt && bands[freezeAt] ? bands[freezeAt] : baselineBand(xs, d, hiddenY));
+  let max = anyHidden ? minCell : 4;
+  for (let d = 0; d < n; d++) { max = Math.max(max, xs[d] ?? 0, hs[d] || 0); if (bands[d]) max = Math.max(max, bands[d][1]); }
+  const step = niceStep(max * 1.08);
+  const yMax = Math.ceil((max * 1.08) / step) * step;
+  const span = Math.max(n - 1, 7);
   const X = d => m.l + (d / span) * pw;
   const Y = v => m.t + ph - (v / yMax) * ph;
   const c = resolveColor;
-  let s = '';
-  for (let v = 0; v <= yMax; v += step) {
-    s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c('--line')}" />`;
-    s += `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  const brand = c('--brand'), chart = c('--chart'), hosp = c('--hosp'), high = c('--high'), line = c('--line'), panel = c('--panel'), muted = c('--muted');
+  let s = `<defs><linearGradient id="gArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${chart}" stop-opacity=".22"/><stop offset="1" stop-color="${chart}" stop-opacity="0"/></linearGradient>
+    <pattern id="gHide" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="${muted}" stroke-opacity=".18" stroke-width="2"/></pattern>
+    <clipPath id="gClip"><rect x="${m.l}" y="${m.t - 2}" width="${pw}" height="${ph + 4}"/></clipPath></defs>`;
+
+  // grid and axes
+  for (let v = 0; v <= yMax + 1e-9; v += step) {
+    s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${line}" ${v ? 'stroke-dasharray="3 4"' : ''}/>`;
+    s += `<text x="${m.l - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${+v.toFixed(1)}</text>`;
   }
-  const tickEvery = pw < 420 ? 14 : 7;
-  for (let d = 0; d <= S.maxDay; d += tickEvery) s += `<text x="${X(d)}" y="${H - 8}" text-anchor="middle">${fmtDate(d)}</text>`;
-  let top = '', bottom = '';
-  for (let d = 0; d < n; d++) if (bands[d]) { top += `${top ? 'L' : 'M'}${X(d)},${Y(bands[d][1])}`; }
-  for (let d = n - 1; d >= 0; d--) if (bands[d]) bottom += `L${X(d)},${Y(bands[d][0])}`;
-  if (top) s += `<path d="${top}${bottom}Z" fill="${c('--brand')}" fill-opacity="0.18" />`;
+  const pxPerDay = pw / span;
+  const every = [1, 2, 7, 14, 28].find(k => k * pxPerDay >= 64) || 28;
+  for (let d = 0; d <= span; d += every) {
+    const x = X(d);
+    if (x > m.l + pw - 24 && d !== span) continue;
+    s += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${line}"/>`;
+    s += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="${d === 0 ? 'start' : x > m.l + pw - 30 ? 'end' : 'middle'}">${fmtDate(d)}</text>`;
+  }
+
+  // privacy band: days with fewer than minCell bills are shown inside it, not as exact counts
+  if (anyHidden) {
+    s += `<rect x="${m.l}" y="${Y(minCell).toFixed(1)}" width="${pw}" height="${(Y(0) - Y(minCell)).toFixed(1)}" fill="url(#gHide)"/>`;
+    s += `<text x="${m.l + 6}" y="${(Y(minCell) + 12).toFixed(1)}" style="font-size:10.5px">under ${minCell} · hidden</text>`;
+  }
+
+  // normal range band
+  const top = [], bot = [];
+  for (let d = 0; d < n; d++) if (bands[d]) { top.push([X(d), Y(bands[d][1])]); bot.push([X(d), Y(bands[d][0])]); }
+  if (top.length > 1) {
+    const upper = smoothPath(top), lower = smoothPath(bot.reverse());
+    s += `<path d="${upper} L${lower.slice(1)} Z" fill="${brand}" fill-opacity=".1" stroke="none" clip-path="url(#gClip)"/>`;
+  }
+
+  // annotations
   if (ev) {
-    s += `<line x1="${X(ev.onset)}" x2="${X(ev.onset)}" y1="${m.t}" y2="${m.t + ph}" stroke="${c('--high')}" stroke-width="2" />`;
-    s += `<text x="${X(ev.onset) + 5}" y="${m.t - 8}" style="fill:${c('--high')};font-weight:700">Radar alert</text>`;
+    const xa = X(ev.onset), row1 = m.t - 26, row2 = m.t - 8;
+    s += `<line x1="${xa.toFixed(1)}" x2="${xa.toFixed(1)}" y1="${m.t - 2}" y2="${m.t + ph}" stroke="${high}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    s += pill(xa, row2, `Radar alert · ${fmtDate(ev.onset)}`, '#fff', high, W, xa > m.l + pw * 0.65 ? 'end' : 'start');
     if (ev.official != null && ev.official <= S.day) {
-      s += `<line x1="${X(ev.official)}" x2="${X(ev.official)}" y1="${m.t + 18}" y2="${m.t + ph}" stroke="${c('--hosp')}" stroke-width="2" stroke-dasharray="4 4" />`;
-      s += `<text x="${X(ev.official) + 5}" y="${m.t + 30}" style="font-weight:700">${isLive() ? 'Hospital reports flag it' : 'Simulated hospitals flag it'}</text>`;
-      const y = m.t + 6;
-      s += `<path d="M${X(ev.onset)},${y} H${X(ev.official)}" stroke="${c('--brand')}" stroke-width="3" />`;
-      s += `<text x="${(X(ev.onset) + X(ev.official)) / 2}" y="${y - 4}" text-anchor="middle" style="fill:${c('--brand')};font-weight:800">${ev.lead} days earlier${isLive() ? '' : ' (simulated)'}</text>`;
+      const xh = X(ev.official);
+      s += `<line x1="${xh.toFixed(1)}" x2="${xh.toFixed(1)}" y1="${m.t + 12}" y2="${m.t + ph}" stroke="${hosp}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+      s += pill(xh, m.t + 12, isLive() ? 'Hospitals flag it' : 'Simulated hospitals', '#fff', hosp, W, xh > m.l + pw * 0.65 ? 'end' : 'start');
+      s += `<path d="M${xa.toFixed(1)},${row1} H${xh.toFixed(1)}" stroke="${brand}" stroke-width="2"/><path d="M${xa.toFixed(1)},${row1 - 4} v8 M${xh.toFixed(1)},${row1 - 4} v8" stroke="${brand}" stroke-width="2"/>`;
+      s += pill((xa + xh) / 2, row1, `${ev.lead} day${ev.lead === 1 ? '' : 's'} earlier`, '#fff', brand, W, 'middle');
     }
   }
-  const line = (arr, stroke, dash, width) => {
-    let p = '';
-    let pen = false;
-    for (let d = 0; d < n; d++) {
-      if (arr[d] === null) { pen = false; continue; }
-      p += `${pen ? 'L' : 'M'}${X(d)},${Y(arr[d])}`;
-      pen = true;
-    }
-    return `<path d="${p}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
-  };
-  s += line(hs, c('--hosp'), '5 4', 2);
-  s += line(xs, c('--chart'), '', 2.5);
-  if (xs[n - 1] !== null) s += `<circle cx="${X(n - 1)}" cy="${Y(xs[n - 1])}" r="4.5" fill="${c('--chart')}" stroke="${c('--panel')}" stroke-width="2"/>`;
+
+  // hospital series: smooth dashed line
+  s += `<path d="${smoothPath(hs.slice(0, n).map((v, d) => [X(d), Y(v || 0)]))}" fill="none" stroke="${hosp}" stroke-width="1.8" stroke-dasharray="5 4" stroke-linecap="round" clip-path="url(#gClip)"/>`;
+
+  // chemist series: hidden days sit in the privacy band; segments touching them are dotted
+  const pts = xs.map((v, d) => [X(d), Y(v === null ? hiddenY : v)]);
+  const segs = monotoneSegments(pts);
+  if (pts.length > 1) s += `<path d="${smoothPath(pts)} L${X(n - 1).toFixed(1)},${Y(0).toFixed(1)} L${X(0).toFixed(1)},${Y(0).toFixed(1)} Z" fill="url(#gArea)" stroke="none" clip-path="url(#gClip)"/>`;
+  let solid = '', dotted = '';
+  for (const g of segs) (xs[g.i] === null || xs[g.i + 1] === null ? (dotted += g.d) : (solid += g.d));
+  if (dotted) s += `<path d="${dotted}" fill="none" stroke="${chart}" stroke-opacity=".45" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round" clip-path="url(#gClip)"/>`;
+  s += `<path d="${solid}" fill="none" stroke="${chart}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#gClip)"/>`;
+  if (n === 1) s += `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="3" fill="${chart}"/>`;
+  for (let d = 0; d < n; d++) if (xs[d] === null) s += `<circle cx="${pts[d][0].toFixed(1)}" cy="${pts[d][1].toFixed(1)}" r="2.2" fill="${panel}" stroke="${chart}" stroke-opacity=".55" stroke-width="1.2"/>`;
+
+  // today
+  const last = n - 1, ly = pts[last][1];
+  s += `<circle cx="${X(last).toFixed(1)}" cy="${ly.toFixed(1)}" r="9" fill="${chart}" fill-opacity=".14"/><circle cx="${X(last).toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${chart}" stroke="${panel}" stroke-width="2"/>`;
+
   chartGeom = { X, Y, m, pw, n, xs, hs, bands, span };
+  const tip = $('tip');
   if (hoverX != null) {
-    const d = Math.max(0, Math.min(n - 1, Math.round((hoverX - m.l) / pw * span)));
-    s += `<line x1="${X(d)}" x2="${X(d)}" y1="${m.t}" y2="${m.t + ph}" stroke="${c('--muted')}" stroke-dasharray="2 3"/>`;
-    if (xs[d] !== null) s += `<circle cx="${X(d)}" cy="${Y(xs[d])}" r="4" fill="${c('--chart')}"/>`;
-    const tip = $('tip');
+    const d = Math.max(0, Math.min(n - 1, Math.round((hoverX - m.l) / pxPerDay)));
+    s += `<line x1="${X(d).toFixed(1)}" x2="${X(d).toFixed(1)}" y1="${m.t}" y2="${m.t + ph}" stroke="${muted}" stroke-opacity=".6"/>`;
+    s += `<circle cx="${X(d).toFixed(1)}" cy="${Y(hs[d] || 0).toFixed(1)}" r="3.5" fill="${panel}" stroke="${hosp}" stroke-width="2"/>`;
+    s += `<circle cx="${pts[d][0].toFixed(1)}" cy="${pts[d][1].toFixed(1)}" r="4.5" fill="${xs[d] === null ? panel : chart}" stroke="${chart}" stroke-width="2"/>`;
     tip.hidden = false;
     tip.replaceChildren(
       el('b', { text: fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' }) }), el('br'),
-      `Chemist bills: ${xs[d] === null ? `under ${S.privacy ? S.privacy.minCell : 5} (hidden)` : xs[d]}`, el('br'),
-      `Hospital cases: ${hs[d]}`,
+      `Chemist bills: ${xs[d] === null ? `under ${minCell} (hidden)` : xs[d]}`, el('br'),
+      `Hospital cases: ${hs[d] ?? 0}`,
       ...(bands[d] ? [el('br'), `Normal range: ${Math.round(bands[d][0])}–${Math.round(bands[d][1])}`] : [])
     );
     const tw = tip.offsetWidth;
-    tip.style.left = Math.max(0, Math.min(W - tw, X(d) - tw / 2)) + 'px';
-    tip.style.top = (m.t + 36) + 'px';
-  }
+    const right = X(d) + 14, left = X(d) - tw - 14;
+    tip.style.left = (right + tw < W ? right : Math.max(0, left)) + 'px';
+    tip.style.top = Math.max(0, Math.min(H - tip.offsetHeight - m.b, pts[d][1] - tip.offsetHeight / 2)) + 'px';
+  } else tip.hidden = true;
   svg.innerHTML = s;
 }
 
@@ -938,15 +1012,30 @@ function renderImpact(sc, ev) {
   const days = ev.official != null && ev.lead != null ? ev.lead : assumedDelay;
   const laterSource = ev.official != null && ev.lead != null ? 'hospital reports flagged it' : `hospital reports are assumed to flag it ${assumedDelay} days later`;
   const r = compareResponse({ ratio: sc.ratio != null ? sc.ratio : ev.peakRatio, flagDay: ev.onset, laterDay: ev.onset + days, effectiveness: impactEffect });
-  const W = 600, H = 150, pad = 6;
-  const top = Math.max(...r.late.series);
-  const path = ser => ser.map((v, i) => `${i ? 'L' : 'M'}${(pad + (i / (ser.length - 1)) * (W - 2 * pad)).toFixed(1)},${(H - pad - (v / top) * (H - 2 * pad)).toFixed(1)}`).join(' ');
-  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Projected outbreak size if action starts on the radar day or when hospital reports flag it' });
-  const lateLine = svgEl('path', { d: path(r.late.series), fill: 'none', 'stroke-width': 2.5 });
-  lateLine.style.stroke = 'var(--high)';
-  const earlyLine = svgEl('path', { d: path(r.early.series), fill: 'none', 'stroke-width': 2.5 });
-  earlyLine.style.stroke = 'var(--brand)';
-  svg.append(lateLine, earlyLine);
+  // Relative daily cases from the outbreak start, with the two possible response days marked.
+  const W = 640, H = 190, m = { l: 40, r: 14, t: 16, b: 30 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, N = r.late.series.length - 1;
+  const topV = Math.max(...r.late.series, ...r.early.series);
+  const st = niceStep(topV * 1.05, 4), yTop = Math.ceil((topV * 1.05) / st) * st;
+  const X = i => m.l + (i / N) * pw, Y = v => m.t + ph - (v / yTop) * ph;
+  const c = resolveColor, brand = c('--brand'), high = c('--high'), line = c('--line'), muted = c('--muted');
+  const pts = ser => ser.map((v, i) => [X(i), Y(v)]);
+  const earlyPts = pts(r.early.series), latePts = pts(r.late.series);
+  const actE = r.assumptions.startOffset + r.assumptions.actionLag, actL = actE + r.daysEarlier;
+  let g = '';
+  for (let v = 0; v <= yTop + 1e-9; v += st) g += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${line}" ${v ? 'stroke-dasharray="3 4"' : ''}/><text x="${m.l - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">×${+v.toFixed(1)}</text>`;
+  for (let i = 0; i <= N; i += 7) g += `<text x="${X(i).toFixed(1)}" y="${H - 10}" text-anchor="${i === 0 ? 'start' : i > N - 3 ? 'end' : 'middle'}">day ${i}</text>`;
+  g += `<path d="${smoothPath(latePts)} L${smoothPath([...earlyPts].reverse()).slice(1)} Z" fill="${high}" fill-opacity=".08"/>`;
+  for (const [day, col, label] of [[actE, brand, 'Act on radar'], [actL, high, 'Act on hospitals']]) {
+    if (day > N) continue;
+    g += `<line x1="${X(day).toFixed(1)}" x2="${X(day).toFixed(1)}" y1="${m.t}" y2="${m.t + ph}" stroke="${col}" stroke-dasharray="3 3" stroke-opacity=".7"/>`;
+  }
+  g += `<path d="${smoothPath(latePts)}" fill="none" stroke="${high}" stroke-width="2.5" stroke-linecap="round"/>`;
+  g += `<path d="${smoothPath(earlyPts)}" fill="none" stroke="${brand}" stroke-width="2.5" stroke-linecap="round"/>`;
+  if (actL !== actE && actL <= N) g += pill(X(actL) + 6, m.t + 10, `${r.daysEarlier} days later`, '#fff', high, W, X(actL) > m.l + pw * 0.7 ? 'end' : 'start');
+  g += `<text x="${m.l + pw}" y="${m.t + ph - 6}" text-anchor="end" style="fill:${muted}">daily cases, relative to day 0</text>`;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', class: 'impact-chart', 'aria-label': 'Projected outbreak size if action starts on the radar day or when hospital reports flag it' });
+  svg.innerHTML = g;
   const slider = el('input', { type: 'range', min: 20, max: 70, step: 5, value: Math.round(impactEffect * 100), 'aria-label': 'How much the response slows spread' });
   slider.addEventListener('input', () => { impactEffect = Number(slider.value) / 100; renderImpact(sc, ev); });
   const growthNote = r.growthFromData ? `Growth of ${Math.round((Math.exp(r.growth) - 1) * 100)}% a day is estimated from this alert's ratio.` : 'The ratio is hidden for privacy here, so a default growth of 13% a day is used.';
