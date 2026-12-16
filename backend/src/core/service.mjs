@@ -408,9 +408,64 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { ok: true };
   }
 
+  // ---- Super admin corrections to recorded data. The router insists on an explicit confirmation and a reason. ----
+  async function dayRecords(ward, days = 14) {
+    if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
+    const meta = await getMeta();
+    const end = live ? Math.max(meta.currentDay, R0.todayIndex()) : meta.currentDay;
+    const rows = (await allDays()).filter(i => i.ward === ward && i.day <= end && i.day > end - days);
+    const byDay = new Map(rows.map(r => [r.day, r]));
+    const out = [];
+    for (let d = end; d > Math.max(-1, end - days); d--) {
+      const r = byDay.get(d) || { total: 0, c: {} };
+      out.push({ ward, day: d, date: dayToDate(d), total: r.total || 0, counts: Object.fromEntries(SYNDROME_IDS.map(s => [s, (r.c && r.c[s]) || 0])) });
+    }
+    return out;
+  }
+
+  async function editDay({ ward, day, values }, actor, reason) {
+    if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
+    if (!Number.isInteger(day) || day < 0) throw new HttpError(400, 'Choose a valid date');
+    const meta = await getMeta();
+    const end = live ? Math.max(meta.currentDay, R0.todayIndex()) : meta.currentDay;
+    if (day > end) throw new HttpError(400, 'You cannot edit a future date');
+    if (!values || typeof values !== 'object') throw new HttpError(400, 'Nothing to change');
+    const cur = (await dayRecords(ward, end - day + 1)).find(r => r.day === day);
+    const next = { total: cur.total, ...cur.counts };
+    for (const [k, v] of Object.entries(values)) {
+      if (k !== 'total' && !SYNDROME_IDS.includes(k)) throw new HttpError(400, `Unknown field ${k}`);
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 100000) throw new HttpError(400, `${k === 'total' ? 'Total bills' : syndromeById(k).label}: enter a whole number from 0 to 100000`);
+      next[k] = n;
+    }
+    for (const s of SYNDROME_IDS) if (next[s] > next.total) throw new HttpError(400, `${syndromeById(s).label} (${next[s]}) cannot be more than total bills (${next.total})`);
+    const changes = [];
+    for (const k of ['total', ...SYNDROME_IDS]) {
+      const before = k === 'total' ? cur.total : cur.counts[k];
+      if (next[k] !== before) { await store.adjustDay(ward, day, k, next[k] - before); changes.push(`${k} ${before}→${next[k]}`); }
+    }
+    if (!changes.length) throw new HttpError(400, 'No values were changed');
+    await audit(actor, 'data.edit', `${R0.cityLabel} ${ward}, ${dayToDate(day)} chemist counts: ${changes.join(', ')}. Reason: ${reason}`);
+    return { ok: true, changes };
+  }
+
+  async function editHospital({ ward, day, syndrome, by, cases }, actor, reason) {
+    if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
+    const n = Number(cases);
+    if (!Number.isInteger(n) || n < 0 || n > 5000) throw new HttpError(400, 'Cases must be a whole number from 0 to 5000');
+    const meta = await getMeta();
+    const rows = store.getHospital ? await store.getHospital(meta.runId) : [];
+    const row = rows.find(r => r.ward === ward && r.day === day && r.syndrome === syndrome && r.by === by);
+    if (!row) throw new HttpError(404, 'That hospital entry was not found');
+    if (row.cases === n) throw new HttpError(400, 'No values were changed');
+    await store.putHospital({ ...row, cases: n, editedBy: actor.username, editedAt: new Date().toISOString() });
+    await audit(actor, 'data.edit', `${R0.cityLabel} ${ward}, ${dayToDate(day)} hospital ${syndromeById(syndrome).short} from @${by}: ${row.cases}→${n}. Reason: ${reason}`);
+    return { ok: true };
+  }
+
   async function auditLog(n = 100) {
     return store.listAudit ? store.listAudit(n) : [];
   }
 
-  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
+  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }

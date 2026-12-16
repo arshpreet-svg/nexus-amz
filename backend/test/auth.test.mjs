@@ -240,3 +240,41 @@ test('dataset loader: parses quoted CSV, rejects bad rows, needs data', () => {
   assert.throws(() => buildDataset({ chemistCsv: 'date,ward\n', hospitalCsv: '', wardIds: ['PV'] }), /empty/);
   assert.throws(() => buildDataset({ chemistCsv: 'date,ward,total_bills,gastro\n2026-01-01,PV,10,-3\n', wardIds: ['PV'] }), /whole number/);
 });
+
+test('data corrections: super admin only, refused without confirmation and reason, audited, recalculated', async () => {
+  const P = mk();
+  const token = async role => (await route(P, 'POST', '/api/auth/login', {}, { username: demo(role).username, password: demo(role).password })).body.token;
+  const admin = await token('admin'), gov = await token('gov'), hosp = await token('hospital');
+  const ws = 'sim-nashik';
+  const rows = (await call(P, admin, 'GET', '/api/data/days', {}, { ward: 'PV' }, ws)).body.rows;
+  assert.equal(rows.length, 14);
+  const today = rows[0];
+  const body = { ward: 'PV', day: today.day, values: { dengue: today.counts.dengue + 30, total: today.total + 30 } };
+
+  assert.equal((await call(P, gov, 'POST', '/api/data/day', { ...body, confirm: true, reason: 'fixing a typo' }, {}, ws)).status, 403);
+  assert.equal((await call(P, admin, 'POST', '/api/data/day', body, {}, ws)).status, 428, 'no confirmation');
+  assert.equal((await call(P, admin, 'POST', '/api/data/day', { ...body, confirm: true, reason: 'short' }, {}, ws)).status, 428, 'reason too short');
+  assert.equal((await call(P, admin, 'POST', '/api/data/day', { ...body, values: { dengue: today.total + 99 }, confirm: true, reason: 'checking the guard' }, {}, ws)).status, 400, 'group above total');
+
+  const ok = await call(P, admin, 'POST', '/api/data/day', { ...body, confirm: true, reason: 'Late bills from a chemist' }, {}, ws);
+  assert.equal(ok.status, 200);
+  const after = (await call(P, admin, 'GET', '/api/data/days', {}, { ward: 'PV' }, ws)).body.rows[0];
+  assert.equal(after.counts.dengue, today.counts.dengue + 30);
+  assert.equal(after.total, today.total + 30);
+  const log = (await call(P, admin, 'GET', '/api/audit')).body.entries;
+  assert.ok(log.some(e => e.action === 'data.edit' && /Late bills from a chemist/.test(e.detail) && /dengue/.test(e.detail)));
+
+  // Live data: dataset figures are corrected through adjustments, without touching the files.
+  const liveRows = (await call(P, admin, 'GET', '/api/data/days', {}, { ward: 'NR' }, 'live-nashik')).body.rows;
+  const d0 = liveRows[2];
+  assert.equal((await call(P, admin, 'POST', '/api/data/day', { ward: 'NR', day: d0.day, values: { total: d0.total + 5 }, confirm: true, reason: 'missing pharmacy batch' }, {}, 'live-nashik')).status, 200);
+  assert.equal((await call(P, admin, 'GET', '/api/data/days', {}, { ward: 'NR' }, 'live-nashik')).body.rows[2].total, d0.total + 5);
+
+  // Hospital entries.
+  await call(P, hosp, 'POST', '/api/hospital', { cases: { dengue: 4 } }, {}, 'live-nashik');
+  const entry = (await call(P, admin, 'GET', '/api/hospital', {}, {}, 'live-nashik')).body.reports[0];
+  const edit = { ward: entry.ward, day: entry.day, syndrome: entry.syndrome, by: entry.by, cases: 9 };
+  assert.equal((await call(P, admin, 'POST', '/api/data/hospital', edit, {}, 'live-nashik')).status, 428);
+  assert.equal((await call(P, admin, 'POST', '/api/data/hospital', { ...edit, confirm: true, reason: 'Hospital sent a correction' }, {}, 'live-nashik')).status, 200);
+  assert.equal((await call(P, admin, 'GET', '/api/hospital', {}, {}, 'live-nashik')).body.reports[0].cases, 9);
+});

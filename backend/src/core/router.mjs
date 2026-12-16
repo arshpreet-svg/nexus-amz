@@ -104,6 +104,20 @@ export async function route(target, method, path, query = {}, body = {}, ctx = {
       await svc.audit(user, 'alert.label', `${svc.workspace.cityLabel} ${body.ward} ${body.syndrome}: ${body.verdict === 'real' ? 'real outbreak' : 'false alarm'}`);
       return ok(r);
     }
+    // Corrections to recorded data: super admin only, and only after an explicit, reasoned confirmation.
+    if (p.startsWith('/api/data/')) {
+      need('edit');
+      if (method === 'GET' && p === '/api/data/days') return ok({ rows: await svc.dayRecords(String(query.ward || ''), Math.min(60, num(query.days) || 14)) });
+      if (method === 'POST' && (p === '/api/data/day' || p === '/api/data/hospital')) {
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (body.confirm !== true || reason.length < 8) {
+          return { status: 428, body: { error: 'Editing recorded data can change alerts, lead times and history that others have already acted on. Confirm the edit and give a reason (at least 8 characters).' } };
+        }
+        if (p === '/api/data/day') return ok(await svc.editDay({ ward: body.ward, day: Number(body.day), values: body.values }, user, reason.slice(0, 200)));
+        return ok(await svc.editHospital({ ward: body.ward, day: Number(body.day), syndrome: body.syndrome, by: body.by, cases: body.cases }, user, reason.slice(0, 200)));
+      }
+    }
+
     if (method === 'GET' && p === '/api/advice') { need('dashboard'); return ok(await svc.advice(query.ward, query.syndrome, num(query.day))); }
     if (method === 'GET' && p === '/api/scenario') { need('dashboard'); return ok(svc.scenario()); }
 

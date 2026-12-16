@@ -41,7 +41,7 @@ const ward = id => S.wards.find(w => w.id === id);
 const VIEWS = {
   overview: ['Overview', 'dashboard'], history: ['Alert history', 'dashboard'],
   report: ['Chemist portal', 'bills'], hospital: ['Hospital reports', 'hospital'],
-  users: ['Users & access', 'users'], audit: ['Audit log', 'audit'],
+  users: ['Users & access', 'users'], audit: ['Audit log', 'audit'], data: ['Data records', 'edit'],
   evidence: ['Evaluation', null], method: ['How it works', null]
 };
 const HOME = { admin: 'overview', gov: 'overview', chemist: 'report', hospital: 'hospital' };

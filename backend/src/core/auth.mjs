@@ -2,7 +2,7 @@
 // Uses only the Web Crypto API, so the same code runs in Lambda, the local server and the browser.
 
 export const ROLES = {
-  admin: { label: 'Super admin', can: ['dashboard', 'history', 'bills', 'hospital', 'label', 'sim', 'users', 'audit'] },
+  admin: { label: 'Super admin', can: ['dashboard', 'history', 'bills', 'hospital', 'label', 'sim', 'users', 'audit', 'edit'] },
   gov: { label: 'Government health officer', can: ['dashboard', 'history', 'label'] },
   chemist: { label: 'Chemist', can: ['bills'] },
   hospital: { label: 'Hospital', can: ['hospital'] }

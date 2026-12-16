@@ -163,6 +163,7 @@
       <a href="#/hospital" data-nav="hospital" data-perm="hospital"><svg><use href="#i-hospital"/></svg><span>Hospital reports</span></a>
       <span class="nav-label" data-perm="users">Administration</span>
       <a href="#/users" data-nav="users" data-perm="users"><svg><use href="#i-users"/></svg><span>Users &amp; access</span></a>
+      <a href="#/data" data-nav="data" data-perm="edit"><svg><use href="#i-key"/></svg><span>Data records</span></a>
       <a href="#/audit" data-nav="audit" data-perm="audit"><svg><use href="#i-list"/></svg><span>Audit log</span></a>
       <span class="nav-label">About</span>
       <a href="#/evidence" data-nav="evidence"><svg><use href="#i-chart"/></svg><span>Evaluation</span></a>
@@ -474,13 +475,34 @@
       </div>
     </section>
 
+    <!-- DATA RECORDS -->
+    <section class="view" data-view="data" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Data records</h2><p class="card-sub" id="dataSub">Figures already recorded in this workspace</p></div>
+          <div class="toolbar">
+            <div class="seg" role="tablist" id="dataTabs">
+              <button type="button" role="tab" data-tab="days" aria-selected="true">Chemist counts</button>
+              <button type="button" role="tab" data-tab="hosp" aria-selected="false">Hospital entries</button>
+            </div>
+            <select id="dataWard" aria-label="Ward"></select>
+          </div>
+        </div>
+        <div class="lock-note"><svg><use href="#i-lock"/></svg><span>Recorded figures are locked. Changing one asks you to confirm the risk first, needs a reason, and is written to the audit log.</span></div>
+        <div class="table-wrap"><table class="table">
+          <thead id="dataHead"></thead>
+          <tbody id="dataBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
     <!-- AUDIT -->
     <section class="view" data-view="audit" hidden>
       <div class="card">
         <div class="card-head">
           <div><h2>Audit log</h2><p class="card-sub">Sign-ins, data submissions, alerts and admin actions</p></div>
           <div class="toolbar">
-            <select id="auditFilter" aria-label="Filter by type"><option value="">All activity</option><option value="auth">Sign-ins</option><option value="bill">Bills</option><option value="hospital">Hospital reports</option><option value="alert">Alerts</option><option value="user">User changes</option><option value="sim">Simulation</option></select>
+            <select id="auditFilter" aria-label="Filter by type"><option value="">All activity</option><option value="auth">Sign-ins</option><option value="bill">Bills</option><option value="hospital">Hospital reports</option><option value="alert">Alerts</option><option value="user">User changes</option><option value="data">Data corrections</option><option value="sim">Simulation</option></select>
             <button type="button" class="btn" id="auditRefresh"><svg><use href="#i-refresh"/></svg>Refresh</button>
           </div>
         </div>

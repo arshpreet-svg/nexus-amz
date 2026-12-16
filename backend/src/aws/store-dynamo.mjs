@@ -82,6 +82,14 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
         ExpressionAttributeNames: names, ExpressionAttributeValues: values
       }));
     },
+    async adjustDay(ward, day, field, delta) {
+      await client.send(new UpdateCommand({
+        TableName: T, Key: { pk: K('DAY'), sk: `${pad(day)}#${ward}` },
+        UpdateExpression: 'SET #w = :w, #d = :d ADD #f :delta',
+        ExpressionAttributeNames: { '#w': 'ward', '#d': 'day', '#f': field === 'total' ? 'total' : 'c_' + field },
+        ExpressionAttributeValues: { ':w': ward, ':d': day, ':delta': delta }
+      }));
+    },
     async putBill(b) {
       const sk = `${b.at}#${Math.random().toString(36).slice(2, 8)}`;
       await client.send(new PutCommand({ TableName: T, Item: { pk: K('BILL'), sk, ...b, expiresAt: ttl(30) } }));

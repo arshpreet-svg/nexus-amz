@@ -26,6 +26,13 @@ export function createMemoryStore(shared = createSharedMemory()) {
       for (const k of pairs) it.p[k] = (it.p[k] || 0) + 1;
       days.set(k, it);
     },
+    async adjustDay(ward, day, field, delta) {
+      const k = key(ward, day);
+      const it = days.get(k) || { ward, day, total: 0, c: {}, r: {} };
+      if (field === 'total') it.total = (it.total || 0) + delta;
+      else it.c[field] = (it.c[field] || 0) + delta;
+      days.set(k, it);
+    },
     async putBill(b) { bills.unshift(clone(b)); if (bills.length > 200) bills.length = 200; },
     async recentBills(n) { return bills.slice(0, n); },
     async putLabel(l) { labels.set(`${l.runId}|${l.ward}|${l.syndrome}|${l.onset}`, { ...l }); },

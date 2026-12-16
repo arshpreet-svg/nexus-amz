@@ -7,9 +7,9 @@ const ROLE_LABEL = { admin: 'Super admin', gov: 'Government', chemist: 'Chemist'
 const ACTION_LABEL = {
   'auth.login': 'Signed in', 'auth.failed': 'Failed sign-in', 'bill.report': 'Bill reported', 'hospital.report': 'Hospital report',
   'alert.sent': 'Alert sent', 'alert.label': 'Alert reviewed', 'user.create': 'User created', 'user.delete': 'User deleted',
-  'user.password': 'Password changed', 'sim.reset': 'Season restarted', 'sim.day': 'Replay date set'
+  'user.password': 'Password changed', 'sim.reset': 'Season restarted', 'sim.day': 'Replay date set', 'data.edit': 'Data corrected'
 };
-const ACTION_TONE = { 'auth.failed': 'bad', 'alert.sent': 'warn', 'user.delete': 'bad', 'sim.reset': 'warn' };
+const ACTION_TONE = { 'auth.failed': 'bad', 'alert.sent': 'warn', 'user.delete': 'bad', 'sim.reset': 'warn', 'data.edit': 'bad' };
 
 const emptyRow = (cols, icon, text) => el('tr', { class: 'empty-row' }, el('td', { colspan: cols }, el('div', { class: 'empty' }, ico(icon), el('span', { text }))));
 const skRows = (cols, n = 4) => Array.from({ length: n }, () => el('tr', {}, Array.from({ length: cols }, (_, i) => el('td', {}, el('span', { class: 'sk sk-line', style: `width:${[70, 55, 80, 45, 60][i % 5]}%` })))));
@@ -229,12 +229,93 @@ export function initPages(ctx) {
   $('auditFilter').addEventListener('change', renderAudit);
   $('auditRefresh').addEventListener('click', () => withBusy($('auditRefresh'), 'Refreshing', loadAudit));
 
+  /* ---------------- Data records (super admin corrections) ---------------- */
+  let dataTab = 'days';
+  // Step 1: make the risk explicit and get a deliberate confirmation.
+  async function confirmRisk() {
+    return modal({
+      title: 'Edit recorded data?', danger: true, confirm: 'I understand, continue',
+      body: 'These figures have already been used to raise alerts, measure lead times and build the alert history. Changing them recalculates all of that, cannot withdraw alerts that were already sent, and can make past reports disagree with what officers saw at the time. Your name, the old and new values and your reason are kept in the audit log.',
+      fields: [{ name: 'word', label: 'Type EDIT to continue', hint: 'Only correct genuine errors, such as a mistyped count or a late batch of bills.' }],
+      onSubmit: v => { if (v.word.trim().toUpperCase() !== 'EDIT') throw new Error('Type EDIT to confirm you want to change recorded data.'); return true; }
+    });
+  }
+  const reasonField = { name: 'reason', label: 'Reason for the change', hint: 'At least 8 characters. Shown in the audit log.' };
+
+  async function editDayRow(r) {
+    if (!(await confirmRisk())) return;
+    const S = getState();
+    const done = await modal({
+      title: `Correct ${r.ward} · ${fmtIso(r.date)}`, confirm: 'Save correction', danger: true,
+      fields: [
+        { name: 'total', label: 'Total bills', type: 'number', value: String(r.total) },
+        ...S.syndromes.map(s => ({ name: s.id, label: s.label, type: 'number', value: String(r.counts[s.id]) })),
+        reasonField
+      ],
+      onSubmit: async v => {
+        const values = {};
+        for (const k of ['total', ...S.syndromes.map(s => s.id)]) values[k] = Number(v[k]);
+        return api('POST', '/api/data/day', { body: { ward: r.ward, day: r.day, values, confirm: true, reason: v.reason } });
+      }
+    });
+    if (done) { toast(`Corrected ${done.changes.length} value${done.changes.length === 1 ? '' : 's'} for ${r.ward}.`); loadData(); refresh().catch(() => {}); }
+  }
+
+  async function editHospRow(r) {
+    if (!(await confirmRisk())) return;
+    const done = await modal({
+      title: `Correct hospital entry · ${fmtIso(r.date)}`, confirm: 'Save correction', danger: true,
+      body: `${synLabel(r.syndrome)} in ${r.ward}, reported by @${r.by}.`,
+      fields: [{ name: 'cases', label: 'Cases', type: 'number', value: String(r.cases) }, reasonField],
+      onSubmit: v => api('POST', '/api/data/hospital', { body: { ward: r.ward, day: r.day, syndrome: r.syndrome, by: r.by, cases: Number(v.cases), confirm: true, reason: v.reason } })
+    });
+    if (done) { toast('Hospital entry corrected.'); loadData(); refresh().catch(() => {}); }
+  }
+
+  const editBtn = fn => el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: fn }, ico('lock'), 'Edit');
+
+  async function loadData() {
+    const S = getState();
+    if (!S) return;
+    const sel = $('dataWard');
+    if (!sel.childElementCount) sel.replaceChildren(...S.wards.map(w => el('option', { value: w.id, text: `${w.id} · ${w.name}` })));
+    sel.hidden = dataTab !== 'days';
+    $('dataTabs').querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === dataTab)));
+    $('dataSub').textContent = `${S.workspace.kind === 'live' ? 'Live data' : 'Simulation'} · ${S.workspace.cityLabel}`;
+    const body = $('dataBody');
+    if (dataTab === 'days') {
+      $('dataHead').replaceChildren(el('tr', {}, el('th', { text: 'Date' }), el('th', { class: 'num', text: 'Total bills' }), S.syndromes.map(s => el('th', { class: 'num', text: s.short })), el('th', { class: 'num', text: '' })));
+      body.replaceChildren(...skRows(S.syndromes.length + 3, 5));
+      try {
+        const { rows } = await api('GET', '/api/data/days', { query: { ward: sel.value, days: 21 } });
+        body.replaceChildren(...rows.map(r => el('tr', {},
+          el('td', {}, el('b', { text: fmtDate(r.day, { weekday: 'short', day: 'numeric', month: 'short' }) })),
+          el('td', { class: 'num', text: r.total }),
+          S.syndromes.map(s => el('td', { class: 'num', text: r.counts[s.id] })),
+          el('td', { class: 'num' }, editBtn(() => editDayRow(r))))));
+      } catch (ex) { body.replaceChildren(emptyRow(S.syndromes.length + 3, 'warn', ex.message)); }
+    } else {
+      $('dataHead').replaceChildren(el('tr', {}, ['Date', 'Ward', 'Reported by', 'Symptom group'].map(t => el('th', { text: t })), el('th', { class: 'num', text: 'Cases' }), el('th', { class: 'num', text: '' })));
+      body.replaceChildren(...skRows(6, 5));
+      try {
+        const { reports } = await api('GET', '/api/hospital');
+        body.replaceChildren(...(reports.length ? reports.map(r => el('tr', {},
+          el('td', {}, el('b', { text: fmtIso(r.date) })), el('td', { text: r.ward }), el('td', { text: `@${r.by}` }),
+          el('td', { text: synLabel(r.syndrome) }), el('td', { class: 'num', text: r.cases }),
+          el('td', { class: 'num' }, editBtn(() => editHospRow(r))))) : [emptyRow(6, 'hospital', 'No hospital entries submitted through the app yet in this workspace.')]));
+      } catch (ex) { body.replaceChildren(emptyRow(6, 'warn', ex.message)); }
+    }
+  }
+  $('dataTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; dataTab = b.dataset.tab; loadData(); });
+  $('dataWard').addEventListener('change', loadData);
+
   /* ---------------- routing hooks ---------------- */
   addEventListener('view:shown', async ({ detail: v }) => {
     if (v === 'history') { renderHistory(); await loadHospRows(); renderHistory(); }
     if (v === 'hospital') loadHospital();
     if (v === 'users') loadUsers();
     if (v === 'audit') loadAudit();
+    if (v === 'data') loadData();
   });
   addEventListener('state:changed', () => {
     if (!$('histTable').closest('.view').hidden) renderHistory();
@@ -243,6 +324,7 @@ export function initPages(ctx) {
   // Called when the user switches workspace: everything below depends on the city and data set.
   function reset() {
     hospReady = false; hospRows = null; auditRows = null;
+    $('dataWard').replaceChildren(); $('dataBody').replaceChildren();
     $('hospList').replaceChildren(); $('histHosp').replaceChildren(); $('histBody').replaceChildren(); $('timeline').replaceChildren();
     $('histQ').value = ''; $('histStatus').value = ''; $('histStage').value = '';
   }
