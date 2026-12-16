@@ -4,7 +4,7 @@
 
 When dengue, cholera or leptospirosis starts spreading in a neighbourhood, people go to the local chemist first. They buy ORS, paracetamol, papaya-leaf tablets or doxycycline days before anyone reaches a hospital. Official surveillance only notices after hospital visits, lab tests and weekly reports.
 
-Aushadh Radar reads that early signal. Chemists upload a bill (photo or typed). AWS turns each medicine into a symptom group, and a statistical detector watches every BMC ward for unusual jumps. The ward health team gets an alert with recommended first actions, **about a week before hospital numbers rise**.
+Aushadh Radar reads that early signal. Chemists upload a bill (photo or typed). AWS turns each medicine into a symptom group, and a statistical detector watches every BMC ward for unusual jumps. The ward health team gets an alert with recommended first actions, **in simulation, about a week before simulated hospital reports (which assume a one-week lag)**.
 
 | Simulation results (45 held-out seasons, 135 hidden outbreaks, `node scripts/validate.mjs`) | Result |
 |---|---|

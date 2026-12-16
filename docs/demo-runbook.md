@@ -20,7 +20,7 @@
 | 0:55 | "Every ward and symptom group is checked daily. Small excesses add up, and the group must also rise as a share of all bills, so a new chemist joining does not look like an outbreak." | Press Play season. Stop when the Govandi gastro alert appears |
 | 1:30 | "This is an early signal. SNS sends the ward team an advisory now. Prescription-only medicines or, a week later, hospital reports show the same rise, and the alert becomes confirmed." | Chart: red line, hospital line, "days earlier" bar. The alert row changes to Confirmed |
 | 2:10 | "We tested this on 45 simulated seasons we never tuned on. It flagged 135 of 135 outbreaks with 0.6 false alarms per season. With heavy noise, the old detector found 100 and this one 133. All simulated. A real pilot is the next step." | Scroll to the Evidence section: benchmark table and the heavy-noise curve |
-| 2:40 | "Ward officers get this on their phone, in their language, a week earlier." | Back to the map |
+| 2:40 | "Ward officers could get this on their phone, in their language. In our simulation that is about a week before the simulated hospital series, assuming a one-week hospital lag." | Back to the map |
 
 Do not say "7.5 days" or "90 of 90". Those were the old numbers. Say "about a week, assuming hospitals lag by a week; the lead moves with that assumption".
 

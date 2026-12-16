@@ -65,3 +65,7 @@ Everything is pay-per-use and fits within the AWS Free Tier and new-account cred
 ## Why this alert fired
 
 Each alert in the dashboard carries a plain-language explanation built from the detector's own numbers at the day it first fired: the 3-day bill count against the expected level, the excess score against its limit, whether prescriptions or hospital reports confirm it, the ward's daily bill volume (rounded to 5) and any officer false-label history. It goes through the same privacy view as the rest of the public feed, so a count that is hidden is never printed. The raw trigger snapshot stays server-side and is stripped before the response is sent.
+
+## Injected outbreaks on real pharmacy data
+
+`node scripts/injection-check.mjs <path to salesdaily.csv>` adds synthetic rises to the real Kaggle pharmacy series and measures detection (full tables in `docs/injection-eval.md`). The shipped detector caught 82% of 5x rises (median 4 days) and 48% of 3x rises (median 6 days), but only 10% of 2x rises, because an alert needs the 3-day count at 2.2 times normal and a 1.7 times rise in share of bills. The strict gates keep false alarms low and cost sensitivity to moderate outbreaks. The simulator's near-100% detection reflects large simulated outbreaks and should not be quoted as general sensitivity.

@@ -185,7 +185,7 @@ git push -u origin main
 
 ## What the project is (for the video and Q&A)
 
-Aushadh Radar spots disease outbreaks in Mumbai's 24 BMC wards about a week before hospital reports do. It reads chemist bills: ORS sales rising points to diarrhoea, and papaya-leaf tablets rising points to dengue.
+Aushadh Radar spots disease outbreaks in Mumbai's 24 BMC wards about a week before simulated hospital reports. It reads chemist bills: ORS sales rising points to diarrhoea, and papaya-leaf tablets rising points to dengue.
 
 How it works:
 1. Amazon Textract reads the bill photo.
@@ -193,6 +193,6 @@ How it works:
 3. A statistical detector compares each ward's last 3 days with the previous 14 days.
 4. Amazon SNS alerts the ward health team.
 
-In tests on 30 simulated seasons, it caught 90 out of 90 outbreaks, on average 7.5 days earlier than hospital reports, with less than one false alarm per season.
+In tests on 45 held-out simulated seasons, it flagged 135 out of 135 outbreaks, on average 7.3 days before a simulated hospital series (which assumes hospitals lag by 7 days), with 0.6 false alarms per season. All of this is simulated; no real outbreak has been tested yet.
 
 The full explanation is in `README.md` and `docs\idea-brief.md`.

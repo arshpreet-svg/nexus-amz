@@ -269,10 +269,10 @@ function drawChart(ev, hoverX) {
     s += `<text x="${X(ev.onset) + 5}" y="${m.t - 8}" style="fill:${c('--high')};font-weight:700">Radar alert</text>`;
     if (ev.official != null && ev.official <= S.day) {
       s += `<line x1="${X(ev.official)}" x2="${X(ev.official)}" y1="${m.t + 18}" y2="${m.t + ph}" stroke="${c('--hosp')}" stroke-width="2" stroke-dasharray="4 4" />`;
-      s += `<text x="${X(ev.official) + 5}" y="${m.t + 30}" style="font-weight:700">Hospitals flag it</text>`;
+      s += `<text x="${X(ev.official) + 5}" y="${m.t + 30}" style="font-weight:700">Simulated hospitals flag it</text>`;
       const y = m.t + 6;
       s += `<path d="M${X(ev.onset)},${y} H${X(ev.official)}" stroke="${c('--brand')}" stroke-width="3" />`;
-      s += `<text x="${(X(ev.onset) + X(ev.official)) / 2}" y="${y - 4}" text-anchor="middle" style="fill:${c('--brand')};font-weight:800">${ev.lead} days earlier</text>`;
+      s += `<text x="${(X(ev.onset) + X(ev.official)) / 2}" y="${y - 4}" text-anchor="middle" style="fill:${c('--brand')};font-weight:800">${ev.lead} days earlier (simulated)</text>`;
     }
   }
   const line = (arr, stroke, dash, width) => {
