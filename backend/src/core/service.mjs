@@ -1,5 +1,6 @@
 import { HOSPITAL_DELAY } from './simulate.mjs';
-import { simRegion, ALL_WARDS, cityOfWard } from './regions.mjs';
+import { simRegion, ALL_WARDS, cityOfWard, daysBetween } from './regions.mjs';
+import { parseCsv } from './dataset.mjs';
 import { suppressSmall, MIN_CELL, publicTotals, publicWards, publicScore, TOTAL_STEP } from './privacy.mjs';
 import { wardMultipliers } from './feedback.mjs';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.mjs';
@@ -361,6 +362,49 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { ward, day: d, date: dayToDate(d), rows, total };
   }
 
+  // Bulk upload of daily case counts (same columns as hospital_cases.csv). Each row replaces that
+  // hospital's figure for the date, so re-importing a corrected file is safe.
+  async function importHospitalCsv(csv, user, forcedWard = null) {
+    if (typeof csv !== 'string' || !csv.trim()) throw new HttpError(400, 'The file is empty.');
+    if (csv.length > 400_000) throw new HttpError(413, 'The file is too large. Split it into files of up to 2,000 rows.');
+    const rows = parseCsv(csv);
+    if (!rows.length) throw new HttpError(400, 'No rows found. The first line must be the column headers.');
+    if (rows.length > 2000) throw new HttpError(413, 'Up to 2,000 rows per file.');
+    const cols = Object.keys(rows[0]);
+    if (!cols.includes('date')) throw new HttpError(400, 'Missing the "date" column. Download the template to see the expected columns.');
+    if (!SYNDROME_IDS.some(s => cols.includes(s))) throw new HttpError(400, `No case columns found. Expected some of: ${SYNDROME_IDS.join(', ')}.`);
+    const meta = await getMeta();
+    const last = live ? Math.max(0, R0.todayIndex()) : meta.currentDay;
+    const problems = [];
+    const at = new Date().toISOString();
+    let imported = 0, cases = 0;
+    const seenDays = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], line = i + 2;
+      const ward = forcedWard || r.ward;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) { problems.push(`Row ${line}: date must be YYYY-MM-DD`); continue; }
+      if (!wardById(ward)) { problems.push(`Row ${line}: unknown ward "${r.ward || ''}"`); continue; }
+      if (forcedWard && r.ward && r.ward !== forcedWard) { problems.push(`Row ${line}: ward ${r.ward} is not your ward (${forcedWard})`); continue; }
+      const day = daysBetween(R0.startDate, r.date);
+      if (day < 0 || day > last) { problems.push(`Row ${line}: ${r.date} is outside ${dayToDate(0)} to ${dayToDate(last)}`); continue; }
+      const vals = [];
+      let bad = null;
+      for (const s of SYNDROME_IDS) {
+        if (r[s] === undefined || r[s] === '') continue;
+        const n = Number(r[s]);
+        if (!Number.isInteger(n) || n < 0 || n > 5000) { bad = `Row ${line}: ${s} "${r[s]}" must be a whole number from 0 to 5000`; break; }
+        vals.push([s, n]);
+      }
+      if (bad) { problems.push(bad); continue; }
+      if (!vals.length) { problems.push(`Row ${line}: no case counts`); continue; }
+      for (const [s, n] of vals) { await store.putHospital({ runId: meta.runId, ward, day, syndrome: s, cases: n, by: user.username, at }); cases += n; }
+      imported++; seenDays.add(r.date);
+    }
+    const dates = [...seenDays].sort();
+    if (imported) await audit(user, 'hospital.import', `${R0.cityLabel}: ${imported} rows, ${cases} cases${dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ''}${problems.length ? `, ${problems.length} rows skipped` : ''}`);
+    return { imported, skipped: problems.length, cases, from: dates[0] || null, to: dates[dates.length - 1] || null, problems: problems.slice(0, 15) };
+  }
+
   async function hospitalReports(username = null) {
     const meta = await getMeta();
     const rows = store.getHospital ? await store.getHospital(meta.runId) : [];
@@ -467,5 +511,5 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return store.listAudit ? store.listAudit(n) : [];
   }
 
-  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
+  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }

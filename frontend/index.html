@@ -314,7 +314,7 @@
               <div><span class="sk sk-line" style="width:50%;height:18px"></span><span class="sk sk-line" style="width:80%"></span></div>
             </div>
             <div class="fig" id="fig"><div class="sk fig-sk" id="figSk"></div><svg id="chart" role="img" aria-label="Daily chemist bills for this symptom group compared with hospital reports"></svg><div class="tip" id="tip" hidden></div></div>
-            <div class="series-legend"><span>Chemist bills per day</span><span class="h">Hospital-reported cases</span><span class="b">Normal range (14-day baseline)</span><span class="p" id="legendHidden" hidden>Under 5, hidden</span></div>
+            <div class="series-legend"><span>Chemist bills per day</span><span class="h">Hospital-reported cases</span><span class="b">Normal range (14-day baseline)</span></div>
             <p class="note" id="privacyNote"></p>
             <div class="feedback" id="feedbackBar" hidden></div>
             <div class="tabs" id="detailTabs" role="tablist" hidden>
@@ -452,6 +452,26 @@
           <div class="card-head"><div><h2 id="hospListTitle">Your submissions</h2><p class="card-sub">Most recent first</p></div></div>
           <div id="hospList"></div>
         </div>
+      </div>
+      <div class="card import-card">
+        <div class="card-head">
+          <div><h2>Import from a spreadsheet</h2><p class="card-sub">Upload many days at once as a CSV file. Re-importing a date replaces your earlier figures for it.</p></div>
+          <button type="button" class="btn" id="tplBtn"><svg><use href="#i-download"/></svg>Download CSV template</button>
+        </div>
+        <div class="import-grid">
+          <label class="drop import-drop" id="csvDrop" for="csvFile">
+            <span class="drop-icon"><svg><use href="#i-upload"/></svg></span>
+            <span><b id="csvName">Choose a CSV file or drop it here</b><small class="note" id="csvMeta">Columns: date, ward, then case counts per group</small></span>
+            <input type="file" id="csvFile" accept=".csv,text/csv" class="sr-only">
+          </label>
+          <ul class="import-rules">
+            <li><b>date</b> as YYYY-MM-DD, one row per day</li>
+            <li><b>ward</b> is your ward code (<span id="tplWard">PV</span>)</li>
+            <li><b>gastro, dengue, lepto, malaria, fever, respiratory</b>: whole numbers, blank counts as not reported</li>
+          </ul>
+        </div>
+        <div class="form-foot"><button type="button" class="btn primary" id="csvImport" disabled><span>Import file</span></button></div>
+        <div id="csvResult" aria-live="polite"></div>
       </div>
     </section>
 

@@ -219,9 +219,10 @@ test('live workspace: dataset dates, partner hospital confirmation, and bills la
   assert.equal(st.date, '2026-12-16');
   assert.equal(st.wards.length, 6);
   assert.equal(st.dataset.status, 'live');
-  const dengue = st.events.find(e => e.ward === 'PV' && e.syndrome === 'dengue');
-  assert.ok(dengue && dengue.active, 'the Nashik data carries an active dengue signal in Panchavati');
-  assert.equal(dengue.confirmedBy, 'hospital');
+  const gastro = st.events.find(e => e.ward === 'PV' && e.syndrome === 'gastro');
+  assert.ok(gastro && gastro.active, 'active diarrhoea / gastro alert in Panchavati');
+  assert.equal(gastro.confirmedBy, 'hospital');
+  assert.ok(st.events.every(e => e.syndrome === 'gastro'), 'Nashik live alerts are water-borne only; dengue patients but no dengue alert');
   const bill = await live.addBill({ ward: 'NR', text: 'Electral' });
   assert.equal(bill.date, '2026-12-16');
 });
@@ -277,4 +278,32 @@ test('data corrections: super admin only, refused without confirmation and reaso
   assert.equal((await call(P, admin, 'POST', '/api/data/hospital', edit, {}, 'live-nashik')).status, 428);
   assert.equal((await call(P, admin, 'POST', '/api/data/hospital', { ...edit, confirm: true, reason: 'Hospital sent a correction' }, {}, 'live-nashik')).status, 200);
   assert.equal((await call(P, admin, 'GET', '/api/hospital', {}, {}, 'live-nashik')).body.reports[0].cases, 9);
+});
+
+test('hospital CSV import: own ward only, validates rows, replaces figures and feeds the series', async () => {
+  const P = mk();
+  const hosp = (await route(P, 'POST', '/api/auth/login', {}, { username: demo('hospital').username, password: demo('hospital').password })).body.token;
+  const gov = (await route(P, 'POST', '/api/auth/login', {}, { username: demo('gov').username, password: demo('gov').password })).body.token;
+  const csv = [
+    'date,hospital,ward,gastro,dengue,lepto,malaria,fever,respiratory',
+    '2026-12-14,"Partner hospital, Peth Road",PV,6,1,0,0,8,7',
+    '2026-12-15,,PV,7,,,,9,',
+    '2026-12-15,,NR,3,0,0,0,1,1',
+    '2026-12-31,,PV,1,0,0,0,1,1',
+    'not-a-date,,PV,1,0,0,0,1,1',
+    '2026-12-16,,PV,abc,0,0,0,1,1'
+  ].join('\n');
+  assert.equal((await call(P, gov, 'POST', '/api/hospital/import', { csv }, {}, 'live-nashik')).status, 403);
+  const before = (await P.forWorkspace('live-nashik').state()).hospital.PV.gastro;
+  const r = await call(P, hosp, 'POST', '/api/hospital/import', { csv }, {}, 'live-nashik');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.imported, 2);
+  assert.equal(r.body.skipped, 4);
+  assert.ok(r.body.problems.some(p => /not your ward/.test(p)) && r.body.problems.some(p => /outside/.test(p)));
+  const st = await P.forWorkspace('live-nashik').state();
+  const d14 = st.hospital.PV.gastro.length - 3;
+  assert.equal(st.hospital.PV.gastro[d14], before[d14] + 6);
+  await call(P, hosp, 'POST', '/api/hospital/import', { csv: 'date,ward,gastro\n2026-12-14,PV,2\n' }, {}, 'live-nashik');
+  assert.equal((await P.forWorkspace('live-nashik').state()).hospital.PV.gastro[d14], before[d14] + 2, 're-import replaces, does not add');
+  assert.equal((await call(P, hosp, 'POST', '/api/hospital/import', { csv: 'foo,bar\n1,2\n' }, {}, 'live-nashik')).status, 400);
 });

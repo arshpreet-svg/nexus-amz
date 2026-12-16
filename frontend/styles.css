@@ -690,11 +690,13 @@ body[data-ws=live] .env{display:none}
 .lock-note svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .modal{max-height:calc(100vh - 32px);overflow:auto}
 
-/* charts */
-.fig{height:300px}
-.fig svg text{font-size:11px}
-.fig svg .pill-label text{font-size:10.5px;paint-order:normal}
-.series-legend .p::before{height:10px;border:0;border-radius:2px;background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--muted) 30%,transparent) 0 2px,transparent 2px 5px)}
-.impact svg.impact-chart{width:100%;height:auto;display:block;margin-top:8px;overflow:visible}
-.impact svg.impact-chart text{font:11px var(--font);fill:var(--muted)}
-.impact svg.impact-chart .pill-label text{font-size:10.5px}
+
+.import-card{margin-top:16px}
+.import-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.import-drop{cursor:pointer;margin:0;font-weight:500}
+.import-drop b{display:block;font-size:14px;color:var(--ink)}
+.import-drop small{display:block;margin-top:2px}
+.import-rules{margin:0;padding:12px 14px 12px 30px;background:var(--soft);border-radius:var(--r-sm);font-size:12.5px;color:var(--ink-2);display:grid;gap:6px}
+.import-card .form-foot{margin-top:14px}
+.import-card #csvResult{margin-top:12px}
+@media (max-width:860px){.import-grid{grid-template-columns:1fr}}

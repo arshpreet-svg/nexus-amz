@@ -5,7 +5,7 @@ const anyWard = id => ALL_WARDS.find(w => w.id === id);
 
 const ROLE_LABEL = { admin: 'Super admin', gov: 'Government', chemist: 'Chemist', hospital: 'Hospital' };
 const ACTION_LABEL = {
-  'auth.login': 'Signed in', 'auth.failed': 'Failed sign-in', 'bill.report': 'Bill reported', 'hospital.report': 'Hospital report',
+  'auth.login': 'Signed in', 'auth.failed': 'Failed sign-in', 'bill.report': 'Bill reported', 'hospital.report': 'Hospital report', 'hospital.import': 'Hospital CSV import',
   'alert.sent': 'Alert sent', 'alert.label': 'Alert reviewed', 'user.create': 'User created', 'user.delete': 'User deleted',
   'user.password': 'Password changed', 'sim.reset': 'Season restarted', 'sim.day': 'Replay date set', 'data.edit': 'Data corrected'
 };
@@ -132,6 +132,7 @@ export function initPages(ctx) {
     renderHospList($('hospList'), null);
     try { await refresh(); fillDays(); } catch {}
     await loadHospRows();
+    $('tplWard').textContent = getUser().role === 'hospital' ? getUser().ward : 'the ward chosen above';
     $('hospListTitle').textContent = getUser().role === 'hospital' ? 'Your submissions' : 'All hospital submissions';
     renderHospList($('hospList'), hospRows, getUser().role !== 'hospital');
   }
@@ -155,6 +156,60 @@ export function initPages(ctx) {
       } catch (ex) { out.replaceChildren(el('p', { class: 'err' }, ico('warn'), ex.message)); }
     });
   });
+
+  /* ---------------- Hospital CSV import ---------------- */
+  let csvText = null;
+  const tplWard = () => getUser().role === 'hospital' ? getUser().ward : ($('hospWard').value || (getState().wards[0] || {}).id || 'PV');
+  $('tplBtn').addEventListener('click', () => {
+    const S = getState(), w = tplWard();
+    const cur = S.currentDay ?? S.day;
+    const ids = S.syndromes.map(s => s.id);
+    const sample = { gastro: [6, 5, 7], dengue: [1, 0, 1], lepto: [0, 0, 0], malaria: [0, 1, 0], fever: [9, 8, 10], respiratory: [7, 8, 6] };
+    const rows = [['date', 'ward', ...ids]];
+    for (let k = 2; k >= 0; k--) rows.push([S.workspace.kind === 'live' ? addIso(S.startDate, Math.max(0, cur - k)) : addIso(S.startDate, Math.max(0, cur - k)), w, ...ids.map(id => (sample[id] || [0, 0, 0])[2 - k])]);
+    download(`hospital-cases-template-${w}.csv`, csv(rows) + '\n');
+    toast('Template downloaded. Replace the example rows with your own figures.');
+  });
+  function addIso(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+  async function pickCsv(file) {
+    $('csvResult').replaceChildren();
+    if (!file) return;
+    if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') { $('csvResult').replaceChildren(el('p', { class: 'err' }, ico('warn'), 'Please choose a .csv file.')); return; }
+    if (file.size > 400000) { $('csvResult').replaceChildren(el('p', { class: 'err' }, ico('warn'), 'That file is too large. Split it into files of up to 2,000 rows.')); return; }
+    csvText = await file.text();
+    const lines = csvText.split(/\r?\n/).filter(l => l.trim()).length - 1;
+    $('csvName').textContent = file.name;
+    $('csvMeta').textContent = `${Math.max(0, lines)} data row${lines === 1 ? '' : 's'} · ${(file.size / 1024).toFixed(1)} KB`;
+    $('csvImport').disabled = lines < 1;
+  }
+  $('csvFile').addEventListener('change', e => pickCsv(e.target.files && e.target.files[0]));
+  const cdrop = $('csvDrop');
+  ['dragenter', 'dragover'].forEach(t => cdrop.addEventListener(t, e => { e.preventDefault(); cdrop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => cdrop.addEventListener(t, e => { e.preventDefault(); cdrop.classList.remove('over'); }));
+  cdrop.addEventListener('drop', e => pickCsv(e.dataTransfer.files && e.dataTransfer.files[0]));
+  function clearCsv() {
+    csvText = null; $('csvFile').value = '';
+    $('csvName').textContent = 'Choose a CSV file or drop it here';
+    $('csvMeta').textContent = 'Columns: date, ward, then case counts per group';
+    $('csvImport').disabled = true;
+  }
+  $('csvImport').addEventListener('click', () => withBusy($('csvImport'), 'Importing', async () => {
+    const out = $('csvResult');
+    try {
+      const r = await api('POST', '/api/hospital/import', { body: { csv: csvText } });
+      out.replaceChildren(el('div', { class: 'result' + (r.skipped ? ' held' : '') },
+        el('div', { class: 'result-head' }, ico(r.imported ? 'check' : 'warn'), el('span', { text: r.imported ? `Imported ${r.imported} row${r.imported === 1 ? '' : 's'} (${r.cases} cases${r.from ? `, ${fmtIso(r.from)} to ${fmtIso(r.to)}` : ''}).` : 'Nothing was imported.' })),
+        r.skipped ? el('ul', {}, [el('li', {}, el('span', { text: `${r.skipped} row${r.skipped === 1 ? ' was' : 's were'} skipped:` })), ...r.problems.map(p => el('li', {}, el('span', { text: p })))]) : null));
+      if (r.imported) {
+        toast(`Imported ${r.imported} rows.`);
+        clearCsv();
+        await loadHospRows();
+        renderHospList($('hospList'), hospRows, getUser().role !== 'hospital');
+        refresh().catch(() => {});
+      }
+    } catch (ex) { out.replaceChildren(el('p', { class: 'err' }, ico('warn'), ex.message)); }
+  }));
 
   /* ---------------- Users ---------------- */
   async function loadUsers() {
@@ -325,6 +380,7 @@ export function initPages(ctx) {
   function reset() {
     hospReady = false; hospRows = null; auditRows = null;
     $('dataWard').replaceChildren(); $('dataBody').replaceChildren();
+    clearCsv(); $('csvResult').replaceChildren();
     $('hospList').replaceChildren(); $('histHosp').replaceChildren(); $('histBody').replaceChildren(); $('timeline').replaceChildren();
     $('histQ').value = ''; $('histStatus').value = ''; $('histStage').value = '';
   }

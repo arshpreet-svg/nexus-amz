@@ -83,6 +83,10 @@ export async function route(target, method, path, query = {}, body = {}, ctx = {
       const ward = user.role === 'hospital' ? ownWard() : body.ward;
       return ok(await svc.addHospitalReport({ ...body, ward }, user));
     }
+    if (method === 'POST' && p === '/api/hospital/import') {
+      need('hospital');
+      return ok(await svc.importHospitalCsv(body.csv, user, user.role === 'hospital' ? ownWard() : null));
+    }
     if (method === 'GET' && p === '/api/hospital') {
       if (!can(user, 'hospital') && !can(user, 'dashboard')) need('hospital');
       return ok({ reports: await svc.hospitalReports(user.role === 'hospital' ? user.username : null) });

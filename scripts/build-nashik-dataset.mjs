@@ -16,14 +16,16 @@ const poisson = (l, r) => { if (l <= 0) return 0; if (l > 40) return Math.max(0,
 const shape = (day, s, p, e) => (day < s || day > e ? 0 : day <= p ? ((day - s) / (p - s)) ** 1.5 : Math.max(0, 1 - (day - p) / (e - p)));
 const idx = iso => Math.round((Date.parse(iso) - Date.parse(START)) / 86400000);
 
-// Post-monsoon Nashik: dengue high in Sep to Nov and easing, respiratory rising into winter.
+// Post-monsoon Nashik: dengue peaks in Sep-Oct and eases steadily into winter (patients keep coming,
+// but no cluster); respiratory illness rises slowly with the cold. The outbreaks are water-borne:
+// diarrhoea / gastro after pipeline damage, the usual cause in the city.
 const share = (s, day) => {
   const p = day / DAYS;
-  return { gastro: 0.055, dengue: 0.012 * (1.2 - 0.6 * p), lepto: 0.003 * (1 - 0.7 * p), malaria: 0.006 * (1 - 0.4 * p), fever: 0.10, respiratory: 0.11 * (1 + 0.5 * p) }[s];
+  return { gastro: 0.055, dengue: 0.014 * (1 - 0.65 * p), lepto: 0.003 * (1 - 0.7 * p), malaria: 0.006 * (1 - 0.4 * p), fever: 0.10 * (1 - 0.1 * p), respiratory: 0.11 * (1 + 0.35 * p) }[s];
 };
 const EVENTS = [
-  { ward: 'NR', syndrome: 'gastro', start: idx('2026-10-07'), peak: idx('2026-10-14'), end: idx('2026-10-26'), extra: 13, also: { fever: 3 } },
-  { ward: 'PV', syndrome: 'dengue', start: idx('2026-11-27'), peak: idx('2026-12-15'), end: idx('2027-01-05'), extra: 9, also: { fever: 9 } }
+  { ward: 'NR', syndrome: 'gastro', start: idx('2026-10-07'), peak: idx('2026-10-14'), end: idx('2026-10-26'), extra: 13, also: { fever: 2 } },
+  { ward: 'PV', syndrome: 'gastro', start: idx('2026-12-02'), peak: idx('2026-12-13'), end: idx('2026-12-30'), extra: 14, also: { fever: 2 } }
 ];
 
 const chem = [['date', 'ward', 'total_bills', ...SYNDROME_IDS].join(',')];
@@ -45,7 +47,7 @@ for (let d = 0; d < DAYS; d++) {
 }
 
 // One partner hospital in Panchavati. Its patients arrive about 5 days after the chemist signal.
-const HOSP_BASE = { gastro: 4, dengue: 1.2, lepto: 0.2, malaria: 0.5, fever: 9, respiratory: 7 };
+const HOSP_BASE = { gastro: 4, dengue: 1.6, lepto: 0.2, malaria: 0.5, fever: 9, respiratory: 7 };
 const hosp = [['date', 'hospital', 'ward', ...SYNDROME_IDS].join(',')];
 for (let d = 0; d < DAYS; d++) {
   const date = addDays(START, d);
@@ -53,7 +55,7 @@ for (let d = 0; d < DAYS; d++) {
   const p = d / DAYS;
   const row = {};
   for (const s of SYNDROME_IDS) {
-    let l = HOSP_BASE[s] * (s === 'respiratory' ? 1 + 0.5 * p : s === 'dengue' ? 1.2 - 0.6 * p : 1);
+    let l = HOSP_BASE[s] * (s === 'respiratory' ? 1 + 0.35 * p : s === 'dengue' ? 1 - 0.65 * p : 1);
     for (const e of EVENTS) if (e.ward === PARTNER_HOSPITAL.ward) l += 0.9 * ((e.syndrome === s ? e.extra : e.also[s] || 0)) * shape(d - 5, e.start, e.peak, e.end);
     row[s] = poisson(l, r);
   }
