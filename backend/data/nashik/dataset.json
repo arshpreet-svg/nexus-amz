@@ -1,0 +1,12 @@
+{
+  "name": "Nashik surveillance data",
+  "status": "live",
+  "source": "Partner hospital (Peth Road, Panchavati) and reporting chemists",
+  "updatedAt": "2026-12-16",
+  "partnerHospital": {
+    "name": "Partner hospital, Peth Road",
+    "area": "Peth Road, Panchavati, Nashik",
+    "ward": "PV",
+    "city": "nashik"
+  }
+}

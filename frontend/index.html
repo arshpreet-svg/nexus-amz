@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Aushadh Radar · Outbreak surveillance</title>
 <meta name="description" content="Ward-level outbreak early warning for Mumbai, built from chemist bills.">
-<meta name="theme-color" content="#0f6b55">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f6b55'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='%23fff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#3d5af1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233d5af1'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -52,6 +52,31 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+    <symbol id="art-radar" viewBox="0 0 320 240">
+      <ellipse cx="166" cy="214" rx="132" ry="18" fill="#0b1a6b" opacity=".18"/>
+      <circle cx="96" cy="78" r="58" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2"/>
+      <circle cx="96" cy="78" r="38" fill="none" stroke="#fff" stroke-opacity=".26" stroke-width="2"/>
+      <path d="M96 78 L150 52" stroke="#fff" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/>
+      <rect x="112" y="70" width="124" height="140" rx="14" fill="#fff"/>
+      <rect x="112" y="70" width="124" height="28" rx="14" fill="#dfe6ff"/>
+      <rect x="112" y="86" width="124" height="12" fill="#dfe6ff"/>
+      <rect x="150" y="62" width="48" height="16" rx="8" fill="#9db0ff"/>
+      <rect x="126" y="108" width="56" height="7" rx="3.5" fill="#c9d3fb"/>
+      <rect x="126" y="121" width="38" height="7" rx="3.5" fill="#e4e9fd"/>
+      <path d="M128 186 L148 176 L166 181 L184 160 L202 166 L220 138" fill="none" stroke="#3d5af1" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M128 186 L148 176 L166 181 L184 160 L202 166 L220 138 L220 196 L128 196 Z" fill="#3d5af1" opacity=".1"/>
+      <circle cx="220" cy="138" r="8" fill="#ff6b7d"/>
+      <circle cx="220" cy="138" r="14" fill="none" stroke="#ff6b7d" stroke-opacity=".4" stroke-width="3"/>
+      <rect x="246" y="128" width="46" height="74" rx="10" fill="#ffb547"/>
+      <rect x="250" y="114" width="38" height="18" rx="5" fill="#fff"/>
+      <rect x="252" y="146" width="34" height="34" rx="6" fill="#fff"/>
+      <path d="M266 152h6v8h8v6h-8v8h-6v-8h-8v-6h8z" fill="#ffb547"/>
+      <g transform="rotate(-28 76 190)"><rect x="52" y="180" width="48" height="20" rx="10" fill="#fff"/><rect x="76" y="180" width="24" height="20" rx="10" fill="#2ec4a6"/><rect x="76" y="180" width="10" height="20" fill="#2ec4a6"/></g>
+      <g transform="rotate(18 64 152)"><rect x="44" y="144" width="40" height="16" rx="8" fill="#ffd166"/><rect x="64" y="144" width="20" height="16" rx="8" fill="#fff"/><rect x="64" y="144" width="8" height="16" fill="#fff"/></g>
+      <path d="M96 22c-13 0-23 10-23 23 0 17 23 39 23 39s23-22 23-39c0-13-10-23-23-23z" fill="#ff6b7d"/>
+      <circle cx="96" cy="45" r="9" fill="#fff"/>
+      <circle cx="270" cy="54" r="5" fill="#fff" opacity=".6"/><circle cx="292" cy="84" r="3" fill="#fff" opacity=".5"/><circle cx="34" cy="118" r="4" fill="#fff" opacity=".45"/>
+    </symbol>
   </defs>
 </svg>
 
@@ -65,48 +90,62 @@
 </div>
 
 <div class="login" id="login" hidden>
-  <section class="login-art" aria-hidden="true">
-    <div class="login-brand">
-      <svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#fff"/><path d="M16.5 9h7v7.5H31v7h-7.5V31h-7v-7.5H9v-7h7.5z" fill="var(--brand)"/></svg>
-      <b>Aushadh Radar</b>
-    </div>
-    <div class="login-copy">
-      <h2>Outbreak early warning for Mumbai's 24 wards.</h2>
-      <p>Chemist bills, hospital reports and ward-level statistics in one place, so health teams can act before a cluster peaks.</p>
-    </div>
-    <div class="login-map">
-      <span style="--x:22%;--y:18%"></span><span style="--x:58%;--y:30%" class="w"></span><span style="--x:40%;--y:52%"></span>
-      <span style="--x:72%;--y:62%" class="a"></span><span style="--x:30%;--y:76%"></span><span style="--x:64%;--y:84%" class="h"></span>
-      <span style="--x:84%;--y:40%"></span><span style="--x:14%;--y:48%"></span>
-    </div>
-    <ul class="login-points">
-      <li><svg><use href="#i-shield"/></svg>No patient names, phones or photos stored</li>
-      <li><svg><use href="#i-lock"/></svg>Role-based access for every account</li>
-      <li><svg><use href="#i-server"/></svg>Serverless on AWS, Mumbai region</li>
-    </ul>
-  </section>
-  <section class="login-panel">
-    <form class="login-card" id="loginForm" novalidate>
-      <h1>Sign in</h1>
-      <p class="muted">Use the account issued by your health department.</p>
-      <div class="field">
-        <label for="lgUser">Username</label>
-        <div class="input-icon"><svg><use href="#i-user"/></svg><input id="lgUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+  <div class="login-shell">
+    <section class="login-art" aria-hidden="true">
+      <div class="login-brand">
+        <svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#fff"/><path d="M16.5 9h7v7.5H31v7h-7.5V31h-7v-7.5H9v-7h7.5z" fill="var(--brand)"/></svg>
+        <b>Aushadh Radar</b>
       </div>
-      <div class="field">
-        <label for="lgPass">Password</label>
-        <div class="input-icon"><svg><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" autocomplete="current-password" required><button type="button" class="peek" id="lgPeek" aria-label="Show password"><svg><use href="#i-eye"/></svg></button></div>
+      <h2>Welcome back!</h2>
+      <p>Catch outbreaks early, one ward at a time. Chemist bills and hospital reports, side by side.</p>
+      <svg class="login-illus"><use href="#art-radar"/></svg>
+      <ul class="login-points">
+        <li><svg><use href="#i-shield"/></svg>No patient names, phones or photos stored</li>
+        <li><svg><use href="#i-hospital"/></svg>Partner hospital at Peth Road, Panchavati</li>
+      </ul>
+      <small class="login-copy">&copy; 2026 Aushadh Radar · Techfest IIT Bombay × AWS</small>
+    </section>
+    <section class="login-panel">
+      <form class="login-card" id="loginForm" novalidate>
+        <div class="login-tabs"><span class="on">Sign in</span><span>Health department access</span></div>
+        <h1>Good to see you</h1>
+        <p class="muted">Sign in with the account your health department gave you.</p>
+        <div class="field line">
+          <label for="lgUser">Username</label>
+          <div class="input-icon"><svg><use href="#i-user"/></svg><input id="lgUser" name="username" placeholder="Enter your username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        </div>
+        <div class="field line">
+          <label for="lgPass">Password</label>
+          <div class="input-icon"><svg><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required><button type="button" class="peek" id="lgPeek" aria-label="Show password"><svg><use href="#i-eye"/></svg></button></div>
+        </div>
+        <div class="login-row">
+          <label class="check"><input type="checkbox" id="lgRemember"> Remember me</label>
+          <span class="muted small">Forgot it? Ask your administrator.</span>
+        </div>
+        <p class="err" id="lgErr" hidden></p>
+        <button class="btn primary block" type="submit" id="lgSubmit"><span>Sign in</span></button>
+        <div class="demo">
+          <div class="demo-head"><span>Try a demo account</span><small>Tap to fill</small></div>
+          <div class="demo-grid" id="demoAccounts"></div>
+        </div>
+      </form>
+    </section>
+  </div>
+</div>
+
+<div class="picker" id="picker" hidden>
+  <div class="picker-inner">
+    <div class="picker-top">
+      <div class="login-brand dark">
+        <svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="var(--brand)"/><path d="M16.5 9h7v7.5H31v7h-7.5V31h-7v-7.5H9v-7h7.5z" fill="#fff"/></svg>
+        <b>Aushadh Radar</b>
       </div>
-      <label class="check"><input type="checkbox" id="lgRemember"> Keep me signed in on this device</label>
-      <p class="err" id="lgErr" hidden></p>
-      <button class="btn primary block" type="submit" id="lgSubmit"><span>Sign in</span></button>
-      <div class="demo">
-        <div class="demo-head"><span>Demo accounts</span><small>Click to fill</small></div>
-        <div class="demo-grid" id="demoAccounts"></div>
-      </div>
-    </form>
-    <p class="login-foot">Aushadh Radar · Techfest IIT Bombay × AWS</p>
-  </section>
+      <button type="button" class="btn ghost" id="pickerOut"><svg><use href="#i-logout"/></svg>Sign out</button>
+    </div>
+    <h1>Welcome, <span id="pkName"></span></h1>
+    <p class="muted" id="pkSub">Choose the data you want to work with. You can switch at any time from the top bar.</p>
+    <div class="picker-grid" id="pickerGrid"></div>
+  </div>
 </div>
 
 <div class="app" id="app" hidden>
@@ -142,12 +181,15 @@
   <div class="main">
     <header class="topbar">
       <div class="crumbs">
-        <span class="crumb-root">Mumbai · 24 BMC wards</span>
+        <span class="crumb-root" id="crumbRoot">–</span>
         <svg><use href="#i-chev"/></svg>
         <h1 id="viewTitle">Overview</h1>
       </div>
       <div class="top-actions">
-        <span class="env" title="The dashboard replays a simulated monsoon season. Bills reported in the chemist portal are real inputs.">Simulated season</span>
+        <div class="ws-wrap">
+          <button type="button" class="ws-btn" id="wsBtn" aria-haspopup="menu" aria-expanded="false"><span class="ws-kind" id="wsKind">–</span><span class="ws-name" id="wsLabel">–</span><svg class="user-chev"><use href="#i-chev"/></svg></button>
+          <div class="menu ws-menu" id="wsMenu" role="menu" hidden></div>
+        </div>
         <span class="mode" id="mode" data-state="checking"><i></i><span>Connecting</span></span>
         <div class="user-wrap">
           <button type="button" class="user" id="userBtn" aria-haspopup="menu" aria-expanded="false">
@@ -164,9 +206,19 @@
       </div>
     </header>
 
-    <!-- OVERVIEW -->
-    <section class="view" data-view="overview" aria-labelledby="viewTitle">
-      <div class="replay card">
+    <div class="ws-banner" id="wsBanner" hidden></div>
+
+    <div class="hero-row" id="heroRow" hidden>
+      <section class="hero-card">
+        <div class="hero-text">
+          <span class="hero-date" id="heroDate"><span class="sk sk-line" style="width:140px;background:rgba(255,255,255,.2)"></span></span>
+          <h2 id="heroHello">Hello!</h2>
+          <p id="heroLine"><span class="sk sk-line" style="width:260px;background:rgba(255,255,255,.2)"></span></p>
+          <div class="hero-actions" id="heroActions"></div>
+        </div>
+        <svg class="hero-illus" aria-hidden="true"><use href="#art-radar"/></svg>
+      </section>
+      <div class="replay card" id="replayCard">
         <div class="replay-date">
           <span class="replay-icon"><svg><use href="#i-clock"/></svg></span>
           <div>
@@ -186,6 +238,10 @@
         </div>
       </div>
 
+    </div>
+
+    <!-- OVERVIEW -->
+    <section class="view" data-view="overview" aria-labelledby="viewTitle">
       <div class="kpis">
         <div class="kpi kpi-lead">
           <div class="kpi-top"><span class="kpi-icon"><svg><use href="#i-trend"/></svg></span><span class="kpi-name">Early warning lead</span></div>
@@ -203,9 +259,9 @@
           <span class="kpi-sub">chemist bills this season</span>
         </div>
         <div class="kpi">
-          <div class="kpi-top"><span class="kpi-icon amber"><svg><use href="#i-pin"/></svg></span><span class="kpi-name">Wards monitored</span></div>
+          <div class="kpi-top"><span class="kpi-icon amber"><svg><use href="#i-pin"/></svg></span><span class="kpi-name" id="kWardsName">Wards monitored</span></div>
           <b id="kWards"><span class="sk sk-num"></span></b>
-          <span class="kpi-sub">BMC administrative wards</span>
+          <span class="kpi-sub" id="kWardsSub">administrative wards</span>
         </div>
       </div>
 
@@ -216,9 +272,11 @@
           </div>
           <div class="chips" id="chips" role="group" aria-label="Show symptom group"></div>
           <div class="map" id="map">
-            <div class="park" aria-hidden="true">Sanjay Gandhi<br>National Park</div>
-            <div class="tcreek" aria-hidden="true">Thane Creek</div>
-            <div class="creek" aria-hidden="true">Mumbai Harbour</div>
+            <div class="deco mumbai park" aria-hidden="true">Sanjay Gandhi<br>National Park</div>
+            <div class="deco mumbai tcreek" aria-hidden="true">Thane Creek</div>
+            <div class="deco mumbai creek" aria-hidden="true">Mumbai Harbour</div>
+            <div class="deco nashik river" aria-hidden="true">Godavari River</div>
+            <div class="deco nashik hills" aria-hidden="true">Trimbak Road<br>to the west</div>
           </div>
           <div class="legend">
             <span><i class="normal"></i>Normal</span>
@@ -404,15 +462,15 @@
           <button type="button" class="btn primary" id="addUser"><svg><use href="#i-plus"/></svg>Add user</button>
         </div>
         <div class="table-wrap"><table class="table">
-          <thead><tr><th>User</th><th>Role</th><th>Ward</th><th>Created</th><th class="num">Actions</th></tr></thead>
+          <thead><tr><th>User</th><th>Role</th><th>City</th><th>Ward</th><th>Created</th><th class="num">Actions</th></tr></thead>
           <tbody id="usersBody"></tbody>
         </table></div>
       </div>
       <div class="roles">
         <div class="card role"><span class="role-tag admin">Super admin</span><p>Everything: dashboard, data entry, simulation controls, users and audit log.</p></div>
-        <div class="card role"><span class="role-tag gov">Government</span><p>Dashboard, alert history, advisories and officer review of alerts.</p></div>
+        <div class="card role"><span class="role-tag gov">Government</span><p>Dashboard, alert history, advisories and officer review, for their own city.</p></div>
         <div class="card role"><span class="role-tag chemist">Chemist</span><p>Reports bills for their own ward and sees only their own submissions.</p></div>
-        <div class="card role"><span class="role-tag hospital">Hospital</span><p>Reports daily case counts for their ward, used to confirm alerts.</p></div>
+        <div class="card role"><span class="role-tag hospital">Hospital</span><p>Reports daily case counts for their ward, used to confirm alerts. Partner: Peth Road, Panchavati.</p></div>
       </div>
     </section>
 

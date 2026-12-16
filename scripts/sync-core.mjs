@@ -14,3 +14,10 @@ for (const f of files) {
   await writeFile(join(dst, f.replace(/\.mjs$/, '.js')), code);
 }
 console.log(`Synced ${files.length} core files to frontend/core`);
+
+// Live datasets are served to the browser too, for the offline demo mode.
+const { cp } = await import('node:fs/promises');
+const dataSrc = join(root, 'backend', 'data'), dataDst = join(root, 'frontend', 'data');
+await rm(dataDst, { recursive: true, force: true });
+await cp(dataSrc, dataDst, { recursive: true });
+console.log('Synced live datasets to frontend/data');

@@ -2,15 +2,17 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createService } from './src/core/service.mjs';
-import { createMemoryStore } from './src/core/store-memory.mjs';
+import { createPlatform } from './src/core/platform.mjs';
+import { createMemoryStore, createSharedMemory } from './src/core/store-memory.mjs';
+import { loadDatasets } from './src/load-datasets.mjs';
 import { route } from './src/core/router.mjs';
 
 const PORT = Number(process.env.PORT || 8080);
 const ROOT = resolve(fileURLToPath(new URL('../frontend/', import.meta.url)));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
 
-const svc = createService({ store: createMemoryStore(), mode: 'local' });
+const shared = createSharedMemory();
+const svc = createPlatform({ storeFor: () => createMemoryStore(shared), datasets: loadDatasets(), mode: 'local' });
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -20,7 +22,7 @@ http.createServer(async (req, res) => {
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch { res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Request body must be JSON"}'); return; }
     const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''));
-    const out = await route(svc, req.method, url.pathname, Object.fromEntries(url.searchParams), body, { token: m ? m[1].trim() : null });
+    const out = await route(svc, req.method, url.pathname, Object.fromEntries(url.searchParams), body, { token: m ? m[1].trim() : null, workspace: req.headers['x-workspace'] || null });
     res.writeHead(out.status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(out.body));
     return;
   }

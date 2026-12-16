@@ -1,4 +1,4 @@
-import { init, api, setToken, hasToken } from './api.js';
+import { init, api, setToken, hasToken, getWorkspace, setWorkspace } from './api.js';
 import * as apiModule from './api.js';
 import { drawSampleBill, sampleText } from './sample-bill.js';
 import { compareResponse, IMPACT_DEFAULTS } from './core/impact.js';
@@ -19,6 +19,9 @@ let sampleFor = null;
 const adviceCache = new Map();
 let health = { ocr: false, ai: false, notify: false };
 let ME = null;
+let WS = [];
+const DEFAULT_SEL = { mumbai: { ward: 'M/E', syndrome: 'gastro' }, nashik: { ward: 'PV', syndrome: 'dengue' } };
+const isLive = () => !!(S && S.workspace && S.workspace.kind === 'live');
 const canDo = perm => can(ME, perm);
 let myBills = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -53,6 +56,9 @@ function showView() {
   document.querySelectorAll('.view').forEach(s => { s.hidden = s.dataset.view !== v; });
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('viewTitle').textContent = VIEWS[v][0];
+  $('heroRow').hidden = !['overview', 'report', 'hospital'].includes(v);
+  $('replayCard').hidden = v !== 'overview';
+  $('heroRow').classList.toggle('solo', v !== 'overview');
   document.title = `${VIEWS[v][0]} · Aushadh Radar`;
   if (v === 'overview' && S && !S.slim) requestAnimationFrame(renderDetailChartOnly);
   dispatchEvent(new CustomEvent('view:shown', { detail: v }));
@@ -77,6 +83,73 @@ function renderStatus(online, onAws) {
   if (!online) $('services').append(el('li', { class: 'side-note', text: 'Offline demo: the full pipeline runs in your browser.' }));
 }
 
+// City, data kind and role decide the labels, the banner and what is safe to show.
+function renderWorkspaceChrome() {
+  const w = S.workspace;
+  if (!w) return;
+  const live = w.kind === 'live';
+  document.body.dataset.ws = w.kind;
+  $('crumbRoot').textContent = `${w.cityLabel} · ${S.wards.length} ${w.body} ${w.units}`;
+  $('kWardsName').textContent = `${w.units[0].toUpperCase()}${w.units.slice(1)} monitored`;
+  $('kWardsSub').textContent = `${w.body} administrative ${w.units}`;
+  $('revealBox').hidden = live;
+  document.querySelector('.foot span:last-child').textContent = live
+    ? `Live workspace · ${w.cityLabel}. Counts are aggregates; no patient details are stored.`
+    : `Simulated ${w.cityLabel} season. Nothing in this workspace is real data.`;
+
+  const b = $('wsBanner');
+  const role = ME ? ME.role : '';
+  let tone, icon, title, text;
+  if (live) {
+    tone = 'live'; icon = 'pulse'; title = `Live data · ${w.cityLabel}`;
+    text = role === 'chemist' ? 'Bills you report here count towards live surveillance for your ward.'
+      : role === 'hospital' ? 'Case counts you submit here confirm or rule out chemist alerts for your ward.'
+      : `Chemist bills and partner-hospital reports across ${S.wards.length} ${w.units}, refreshed as reports arrive.`;
+  } else if (role === 'chemist' || role === 'hospital') {
+    tone = 'sim'; icon = 'layers'; title = 'Practice mode';
+    text = `You are in the simulated ${w.cityLabel} season. Submissions here are for practice and never reach the live record.`;
+  } else {
+    tone = 'sim'; icon = 'layers'; title = `Simulation · ${w.cityLabel}`;
+    text = 'A replayed monsoon season with hidden outbreaks. The detector is never told where they are.';
+  }
+  b.className = `ws-banner ${tone}`;
+  b.replaceChildren(ico(icon), el('div', {}, el('b', { text: title }), el('span', { text })),
+    WS.length > 1 ? el('button', { type: 'button', class: 'btn sm', onclick: e => { e.stopPropagation(); toggleWs(true); } }, 'Switch workspace') : null);
+  b.hidden = live;
+}
+
+// Friendly greeting card at the top of the main pages.
+function renderHero() {
+  if (!S || !ME || !S.workspace) return;
+  const w = S.workspace, live = w.kind === 'live';
+  const hour = Number(new Intl.DateTimeFormat('en-IN', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()));
+  $('heroHello').textContent = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${ME.name}`;
+  $('heroDate').replaceChildren(ico(live ? 'pulse' : 'layers'), live
+    ? new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })
+    : `Simulated season · ${fmtDate(S.day, { day: 'numeric', month: 'long' })}`);
+  const acts = [];
+  let line;
+  const wardLabel = id => (ward(id) || { name: id }).name;
+  if (canDo('dashboard') && !S.slim) {
+    const active = S.events.filter(e => e.active);
+    if (active.length) {
+      const top = active[0];
+      const ratio = top.peakRatio != null ? `, ${top.peakRatio}× the usual level` : '';
+      line = `${active.length} active alert${active.length === 1 ? '' : 's'} in ${w.cityLabel}. Leading: ${synLabel(top.syndrome).toLowerCase()} in ${wardLabel(top.ward)}${ratio}.`;
+      acts.push(el('button', { type: 'button', class: 'btn hero-btn', onclick: () => { follow = false; sel = { ward: top.ward, syndrome: top.syndrome }; location.hash = '#/overview'; render(); $('detailTitle').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, `Open ${wardLabel(top.ward)}`, ico('chev')));
+    } else line = `All ${S.wards.length} ${w.units} in ${w.cityLabel} are within their normal range. Nice and quiet.`;
+    acts.push(el('a', { class: 'btn hero-ghost', href: '#/history' }, 'Alert history'));
+  } else if (ME.role === 'chemist') {
+    line = `Reporting for ${wardLabel(ME.ward)}, ${w.cityLabel}. Every bill you share helps your neighbourhood stay a step ahead.`;
+    acts.push(el('button', { type: 'button', class: 'btn hero-btn', onclick: () => { location.hash = '#/report'; $('text').focus(); } }, 'Report a bill', ico('chev')));
+  } else if (ME.role === 'hospital') {
+    line = `Reporting for ${wardLabel(ME.ward)}, ${w.cityLabel}. Your daily counts confirm what local chemists are seeing.`;
+    acts.push(el('button', { type: 'button', class: 'btn hero-btn', onclick: () => { location.hash = '#/hospital'; const f = document.querySelector('#caseGrid input'); if (f) f.focus(); } }, 'Enter today’s cases', ico('chev')));
+  } else line = `Welcome to ${w.cityLabel}.`;
+  $('heroLine').textContent = line;
+  $('heroActions').replaceChildren(...acts);
+}
+
 let lastSync = null;
 function render() {
   if (!S) return;
@@ -86,13 +159,21 @@ function render() {
   mode.dataset.state = onAws ? 'aws' : online ? 'local' : 'offline';
   mode.querySelector('span').textContent = onAws ? 'Live on AWS' : online ? 'Local server' : 'Offline demo';
   renderStatus(online, onAws);
+  renderWorkspaceChrome();
+  renderHero();
   renderFeed();
   if (S.slim) return;
-  $('simControls').hidden = !canDo('sim');
-  $('simNote').hidden = canDo('sim');
-  $('dayRange').disabled = !canDo('sim');
+  const live = isLive();
+  $('simControls').hidden = live || !canDo('sim');
+  $('simNote').hidden = !live && canDo('sim');
+  $('simNote').replaceChildren(ico(live ? 'pulse' : 'lock'), live ? 'Live · refreshes as reports arrive' : 'Replay run by the administrator');
+  $('simNote').classList.toggle('live', live);
+  $('dayRange').disabled = live || !canDo('sim');
+  $('dayRange').closest('.slider').classList.toggle('static', live);
   $('dateText').textContent = fmtDate(S.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  $('dayLabel').textContent = `Day ${S.day + 1} of ${S.maxDay + 1} · Monsoon 2026 replay`;
+  $('dayLabel').textContent = live
+    ? `Reporting date · data from ${fmtDate(0, { day: 'numeric', month: 'short' })}`
+    : `Day ${S.day + 1} of ${S.maxDay + 1} · Monsoon 2026 replay`;
   const range = $('dayRange');
   range.min = S.firstDay; range.max = S.maxDay; range.value = S.day;
   range.style.setProperty('--pct', `${((S.day - S.firstDay) / Math.max(1, S.maxDay - S.firstDay)) * 100}%`);
@@ -104,6 +185,7 @@ function render() {
   $('play').querySelector('span').textContent = playing ? 'Pause' : S.day >= S.maxDay ? 'Season ended' : 'Play season';
   $('play').querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play');
 
+  document.querySelector('.kpi-lead .kpi-sub').textContent = live ? 'ahead of partner-hospital reports' : 'ahead of simulated hospital reports';
   setText('kLead', S.stats.avgLeadDays == null ? '–' : `${S.stats.avgLeadDays} days`);
   setText('kActive', S.stats.activeAlerts);
   setText('kBills', fmtNum(S.stats.billsAnalysed));
@@ -136,6 +218,7 @@ function tileInfo(w) {
 
 function renderMap() {
   const map = $('map');
+  map.dataset.city = S.workspace.city;
   map.querySelectorAll('.tile, .sk-tile').forEach(t => t.remove());
   for (const w of S.wards) {
     const info = tileInfo(w);
@@ -331,10 +414,10 @@ function drawChart(ev, hoverX) {
     s += `<text x="${X(ev.onset) + 5}" y="${m.t - 8}" style="fill:${c('--high')};font-weight:700">Radar alert</text>`;
     if (ev.official != null && ev.official <= S.day) {
       s += `<line x1="${X(ev.official)}" x2="${X(ev.official)}" y1="${m.t + 18}" y2="${m.t + ph}" stroke="${c('--hosp')}" stroke-width="2" stroke-dasharray="4 4" />`;
-      s += `<text x="${X(ev.official) + 5}" y="${m.t + 30}" style="font-weight:700">Simulated hospitals flag it</text>`;
+      s += `<text x="${X(ev.official) + 5}" y="${m.t + 30}" style="font-weight:700">${isLive() ? 'Hospital reports flag it' : 'Simulated hospitals flag it'}</text>`;
       const y = m.t + 6;
       s += `<path d="M${X(ev.onset)},${y} H${X(ev.official)}" stroke="${c('--brand')}" stroke-width="3" />`;
-      s += `<text x="${(X(ev.onset) + X(ev.official)) / 2}" y="${y - 4}" text-anchor="middle" style="fill:${c('--brand')};font-weight:800">${ev.lead} days earlier (simulated)</text>`;
+      s += `<text x="${(X(ev.onset) + X(ev.official)) / 2}" y="${y - 4}" text-anchor="middle" style="fill:${c('--brand')};font-weight:800">${ev.lead} days earlier${isLive() ? '' : ' (simulated)'}</text>`;
     }
   }
   const line = (arr, stroke, dash, width) => {
@@ -515,7 +598,7 @@ $('photo').addEventListener('change', async e => {
   try { setPhoto(await downscale(f)); $('text').value = ''; } catch (err) { setPhoto(null); toast(err.message, 'error'); }
 });
 
-const WARD_SAMPLE = { 'M/E': 'gastro', 'K/E': 'dengue', 'P/N': 'lepto' };
+const WARD_SAMPLE = { 'M/E': 'gastro', 'K/E': 'dengue', 'P/N': 'lepto', PV: 'dengue', NR: 'gastro', CD: 'respiratory' };
 $('sample').addEventListener('click', () => {
   const w = $('ward').value, syn = WARD_SAMPLE[w] || 'fever';
   if (apiModule.mode === 'online' && health.ocr) {
@@ -596,7 +679,7 @@ setTimeout(finishBoot, 9000);
 function showLogin(message) {
   stopPolling();
   ME = null;
-  $('app').hidden = true;
+  $('app').hidden = true; $('picker').hidden = true;
   $('login').hidden = false;
   const err = $('lgErr');
   err.hidden = !message;
@@ -616,13 +699,90 @@ function applyPerms() {
 }
 
 let pages = null;
-async function start(user) {
+
+// After sign-in: pick a workspace (live data or a simulation) unless only one fits this account.
+function enter(user, workspaces, fresh) {
   ME = user;
-  $('login').hidden = true;
+  WS = workspaces || [];
+  const saved = getWorkspace();
+  if (WS.length === 1) { setWorkspace(WS[0].id); return loadWorkspace(); }
+  if (!fresh && WS.some(w => w.id === saved)) return loadWorkspace();
+  showPicker();
+}
+
+const WS_ICON = { live: 'pulse', sim: 'layers' };
+function wsTitle(w) { return `${w.kind === 'live' ? 'Live data' : 'Simulation'} · ${w.cityLabel}`; }
+function wsBlurb(w) {
+  const r = ME.role;
+  if (w.kind === 'live') {
+    if (r === 'chemist') return `Report real bills from your pharmacy. They count towards ${w.cityLabel}'s live surveillance.`;
+    if (r === 'hospital') return 'Submit real daily case counts from Peth Road, Panchavati. They confirm or rule out chemist alerts.';
+    return `Partner-hospital and chemist reports across ${w.cityLabel}'s ${w.wards} ${w.units}. Alerts here go to ward teams.`;
+  }
+  if (r === 'chemist' || r === 'hospital') return 'Practice reporting in a simulated season. Nothing you submit here touches live data.';
+  return `A replayed monsoon season across ${w.wards} ${w.units} with hidden outbreaks. Safe for training and demos.`;
+}
+function showPicker() {
+  stopPolling();
+  $('login').hidden = true; $('app').hidden = true; $('picker').hidden = false;
+  $('pkName').textContent = ME.name;
+  $('pickerGrid').replaceChildren(...WS.map(w => el('button', { type: 'button', class: `pick ${w.kind}`, onclick: () => { setWorkspace(w.id); $('picker').hidden = true; loadWorkspace(); } },
+    el('span', { class: 'pick-top' }, el('span', { class: 'pick-ico' }, ico(WS_ICON[w.kind])), el('span', { class: `ws-kind ${w.kind}`, text: w.kind === 'live' ? 'Live' : 'Simulation' })),
+    el('b', { text: wsTitle(w) }),
+    el('p', { text: wsBlurb(w) }),
+    el('span', { class: 'pick-meta' },
+      el('span', { text: `${w.wards} ${w.body} ${w.units}` }),
+      w.kind === 'live' ? el('span', { text: 'Partner hospital · Peth Road' }) : el('span', { text: 'Jun to Aug 2026 replay' })),
+    el('span', { class: 'pick-go' }, 'Open', ico('chev')))));
+  finishBoot();
+}
+$('pickerOut').addEventListener('click', () => signOut());
+
+function renderWsMenu() {
+  const cur = WS.find(w => w.id === getWorkspace()) || WS[0];
+  $('wsKind').textContent = cur.kind === 'live' ? 'Live' : 'Sim';
+  $('wsKind').className = `ws-kind ${cur.kind}`;
+  $('wsLabel').textContent = cur.cityLabel;
+  $('wsBtn').disabled = WS.length < 2;
+  $('wsMenu').replaceChildren(el('div', { class: 'menu-head' }, el('b', { text: 'Workspace' }), el('small', { text: 'Live data and simulations are kept apart' })),
+    ...WS.map(w => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(w.id === cur.id), onclick: () => { toggleWs(false); if (w.id !== cur.id) switchWorkspace(w.id); } },
+      ico(w.id === cur.id ? 'check' : WS_ICON[w.kind]), el('span', { class: 'ws-opt' }, el('b', { text: wsTitle(w) }), el('small', { text: `${w.wards} ${w.units}` })))));
+}
+const wsMenu = $('wsMenu'), wsBtn = $('wsBtn');
+function toggleWs(open = wsMenu.hidden) { wsMenu.hidden = !open; wsBtn.setAttribute('aria-expanded', String(open)); }
+wsBtn.addEventListener('click', e => { e.stopPropagation(); toggleWs(); });
+document.addEventListener('click', e => { if (!wsMenu.hidden && !wsMenu.contains(e.target)) toggleWs(false); });
+
+function resetWorkspaceUi() {
+  S = null; playing = false; busy = false; follow = true; filter = 'top';
+  adviceCache.clear(); myBills = [];
+  $('chips').replaceChildren();
+  $('reveal').replaceChildren(); $('revealBox').open = false;
+  $('map').querySelectorAll('.tile, .sk-tile').forEach(t => t.remove());
+  for (let i = 0; i < 12; i++) $('map').append(el('div', { class: 'sk sk-tile', 'aria-hidden': 'true' }));
+  ['kLead', 'kActive', 'kBills', 'kWards'].forEach(id => $(id).replaceChildren(el('span', { class: 'sk sk-num' })));
+  $('alerts').replaceChildren(...[0, 1].map(() => el('div', { class: 'sk-row' }, el('span', { class: 'sk', style: 'width:64px;height:24px' }), el('span', { class: 'sk-col' }, el('span', { class: 'sk sk-line', style: 'width:70%' }), el('span', { class: 'sk sk-line', style: 'width:45%' })))));
+  $('billResult').replaceChildren(); $('hospResult').replaceChildren();
+  if (pages) pages.reset();
+}
+
+async function switchWorkspace(id) {
+  setWorkspace(id);
+  resetWorkspaceUi();
+  await loadWorkspace();
+  const w = WS.find(x => x.id === id);
+  if (w) toast(`Switched to ${wsTitle(w)}`);
+}
+
+async function loadWorkspace() {
+  $('login').hidden = true; $('picker').hidden = true;
   $('app').hidden = false;
   applyPerms();
+  renderWsMenu();
   try {
-    applyState(await api('GET', '/api/state'));
+    const next = await api('GET', '/api/state');
+    sel = { ...(DEFAULT_SEL[next.workspace.city] || DEFAULT_SEL.mumbai) };
+    applyState(next);
     fillWardSelect();
     if (apiModule.mode !== 'online' || !health.ocr) $('photoNote').textContent = apiModule.mode !== 'online' ? 'Photo scanning needs the AWS backend. Offline, type the medicines or use a sample bill.' : 'Photo scanning is off on this server. Type the medicines or use a sample bill.';
   } catch (err) {
@@ -696,7 +856,7 @@ $('loginForm').addEventListener('submit', async e => {
       const r = await api('POST', '/api/auth/login', { body: { username, password } });
       setToken(r.token, $('lgRemember').checked);
       $('lgPass').value = '';
-      await start(r.user);
+      enter(r.user, r.workspaces, true);
       toast(`Signed in as ${r.user.name}`);
     } catch (ex) {
       err.hidden = false; err.replaceChildren(ico('warn'), ex.message);
@@ -734,8 +894,8 @@ $('menuPassword').addEventListener('click', async () => {
   $('bootMsg').textContent = 'Checking your session';
   if (hasToken()) {
     try {
-      const { user } = await api('GET', '/api/auth/me');
-      await start(user);
+      const { user, workspaces } = await api('GET', '/api/auth/me');
+      enter(user, workspaces, false);
       return;
     } catch {}
   }

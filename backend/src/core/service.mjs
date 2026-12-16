@@ -1,9 +1,9 @@
-import { generateSeason, hospitalCases, SEASON, dayToDate, prettyDate, OUTBREAKS, VOLUME_JUMPS, HOSPITAL_DELAY } from './simulate.mjs';
+import { HOSPITAL_DELAY } from './simulate.mjs';
+import { simRegion, ALL_WARDS, cityOfWard } from './regions.mjs';
 import { suppressSmall, MIN_CELL, publicTotals, publicWards, publicScore, TOTAL_STEP } from './privacy.mjs';
 import { wardMultipliers } from './feedback.mjs';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.mjs';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.mjs';
-import { WARDS, WARD_IDS, wardById } from './wards.mjs';
 import { templateAdvice } from './advice.mjs';
 import { buildExplain } from './explain.mjs';
 import { createAuth, publicUser, validateNewUser, passwordProblem, hashPassword, ROLES } from './auth.mjs';
@@ -33,15 +33,45 @@ export class HttpError extends Error {
 }
 
 const MAX_LINES = 60, MAX_LINE_LEN = 120;
-const clampDay = d => Math.max(0, Math.min(SEASON.days - 1, d));
 
-export function createService({ store, ocr = null, ai = null, notify = null, log = console, mode = 'aws', authSecret = null }) {
+export function createService({ store, ocr = null, ai = null, notify = null, log = console, mode = 'aws', authSecret = null, region = simRegion('mumbai'), workspace = null }) {
   const auth = createAuth({ store, secret: authSecret });
+  const R0 = region;
+  const live = R0.kind === 'live';
+  const WARDS = R0.wards, WARD_IDS = R0.wardIds, wardById = R0.wardById, dayToDate = R0.dayToDate, prettyDate = R0.prettyDate;
+  const wsInfo = workspace ? { id: workspace.id, kind: R0.kind, city: R0.city, cityLabel: R0.cityLabel, body: R0.body, unit: R0.unit, units: R0.units, label: workspace.label } : { id: null, kind: R0.kind, city: R0.city, cityLabel: R0.cityLabel, body: R0.body, unit: R0.unit, units: R0.units, label: 'Simulation' };
+  const seasonDays = async () => (live ? (await liveDay()).span : R0.days);
+  const clampDayTo = (d, span) => Math.max(0, Math.min(span - 1, d));
+
+  // Live data: the reporting day is today (IST), but never past the newest data when nothing has arrived today.
+  async function liveDay() {
+    const today = R0.todayIndex();
+    const stored = await store.getDays();
+    const hasToday = stored.some(i => i.day === today);
+    const current = Math.max(0, today <= R0.lastDataDay || hasToday ? today : R0.lastDataDay);
+    return { today, current, span: Math.max(R0.lastDataDay, today) + 1 };
+  }
+  async function allDays() {
+    const stored = await store.getDays();
+    if (!live) return stored;
+    const m = new Map();
+    const add = it => {
+      const k = `${it.day}|${it.ward}`;
+      const cur = m.get(k);
+      if (!cur) { m.set(k, { ward: it.ward, day: it.day, total: it.total || 0, c: { ...(it.c || {}) }, r: { ...(it.r || {}) } }); return; }
+      cur.total += it.total || 0;
+      for (const [s, v] of Object.entries(it.c || {})) cur.c[s] = (cur.c[s] || 0) + v;
+      for (const [s, v] of Object.entries(it.r || {})) cur.r[s] = (cur.r[s] || 0) + v;
+    };
+    R0.baseDays().forEach(add);
+    stored.forEach(add);
+    return [...m.values()];
+  }
 
   async function audit(actor, action, detail = '') {
     if (!store.putAudit) return;
     try {
-      await store.putAudit({ at: new Date().toISOString(), actor: actor ? actor.username : 'system', role: actor ? actor.role : 'system', action, detail: String(detail).slice(0, 300) });
+      await store.putAudit({ at: new Date().toISOString(), actor: actor ? actor.username : 'system', role: actor ? actor.role : 'system', action, detail: String(detail).slice(0, 300), ...(workspace ? { ws: workspace.id } : {}) });
     } catch (err) { log.error('audit write failed', err); }
   }
 
@@ -54,17 +84,24 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     }
     return out;
   }
-  const hospitalFnFor = rep => (w, s, d) => hospitalCases(w, s, d) + ((rep[w] && rep[w][s] && rep[w][s][d]) || 0);
+  const hospitalFnFor = rep => (w, s, d) => R0.hospitalBase(w, s, d) + ((rep[w] && rep[w][s] && rep[w][s][d]) || 0);
 
   async function reset() {
-    await store.replaceDays(generateSeason());
-    const meta = { currentDay: SEASON.firstPlayableDay, runId: Date.now().toString(36), seededAt: new Date().toISOString() };
+    if (live) {
+      const meta = { currentDay: 0, runId: 'live', seededAt: new Date().toISOString() };
+      await store.putMeta(meta);
+      return meta;
+    }
+    await store.replaceDays(R0.seed());
+    const meta = { currentDay: R0.firstPlayableDay, runId: Date.now().toString(36), seededAt: new Date().toISOString() };
     await store.putMeta(meta);
     return meta;
   }
 
   async function getMeta() {
-    return (await store.getMeta()) || reset();
+    const meta = (await store.getMeta()) || await reset();
+    if (live) meta.currentDay = (await liveDay()).current;
+    return meta;
   }
 
   async function adjustments(runId) {
@@ -79,9 +116,9 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
   async function compute(day) {
     const meta = await getMeta();
     const mult = await adjustments(meta.runId);
-    const items = await store.getDays();
+    const items = await allDays();
     const rep = await reportedHospital(meta.runId);
-    const R = analyze(items, day, hospitalFnFor(rep), detectorFor(mult));
+    const R = analyze(items, day, hospitalFnFor(rep), detectorFor(mult), WARD_IDS);
     R.adjust = mult;
     R.reported = rep;
     return R;
@@ -105,7 +142,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const privileged = opts.privileged ?? mode !== 'aws';
     const meta = await getMeta();
     const asked = Number.isFinite(dayParam) ? dayParam : meta.currentDay;
-    const day = clampDay(Math.min(asked, meta.currentDay));
+    const span = await seasonDays();
+    const day = clampDayTo(Math.min(asked, meta.currentDay), span);
     const R = await compute(day);
     let bills = 0;
     for (const w of WARD_IDS) for (const v of R.totals[w]) bills += v;
@@ -116,7 +154,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return {
       mode,
       day, date: dayToDate(day), currentDay: meta.currentDay, currentDate: dayToDate(meta.currentDay),
-      firstDay: SEASON.firstPlayableDay, maxDay: SEASON.days - 1, startDate: SEASON.startDate,
+      firstDay: live ? 0 : R0.firstPlayableDay, maxDay: live ? meta.currentDay : R0.days - 1, startDate: R0.startDate,
+      workspace: wsInfo, ...(live ? { dataset: R0.dataset } : {}),
       syndromes: SYNDROMES, levels: LEVELS,
       wards: publicWards(WARDS.map(w => ({ ...w, top: R.wardTop[w.id], scores: R.levels[w.id] })), R.counts, day),
       events: R.events.map(({ trigger, ...e }) => ({
@@ -134,7 +173,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
         avgLeadDays: leads.length ? +(leads.reduce((a, b) => a + b, 0) / leads.length).toFixed(1) : null,
         confirmedByHospitals: leads.length
       },
-      method: { detector: 'cusum', window: WINDOW, baselineDays: BASELINE_DAYS, cusumH: CUSUM_H, cusumK: CUSUM_K, thresholds: DEFAULT_THRESHOLDS, hospitalDelayDays: HOSPITAL_DELAY },
+      method: { detector: 'cusum', window: WINDOW, baselineDays: BASELINE_DAYS, cusumH: CUSUM_H, cusumK: CUSUM_K, thresholds: DEFAULT_THRESHOLDS, hospitalDelayDays: live ? null : HOSPITAL_DELAY },
       recentBills: privileged ? await store.recentBills(8) : [],
       services: { ocr: !!ocr, ai: !!ai, notify: !!notify }
     };
@@ -155,7 +194,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
         const adv = await advice(e.ward, e.syndrome, day, R, { exact: true });
         const w = wardById(e.ward), s = syndromeById(e.syndrome);
         const tag = stage === 'signal' ? 'Early signal' : e.confirmedBy === 'prescriptions' ? 'Confirmed by prescription sales' : 'Confirmed by hospital reports';
-        const subject = `Aushadh Radar: ${tag}, ${s.short} in ward ${e.ward} (${w.name})`;
+        const subject = `Aushadh Radar${live ? '' : ' (simulation)'}: ${tag}, ${s.short} in ${R0.cityLabel} ${R0.unit} ${e.ward} (${w.name})`;
         const lead = stage === 'confirmed' && e.confirmedBy === 'hospital' && e.lead != null ? `\nThe chemist signal came ${e.lead} days before hospital reports flagged it.` : '';
         const intro = stage === 'signal'
           ? 'This is an early signal from chemist sales. It is not yet visible in hospital reports. Prepare and verify.\n\n'
@@ -184,8 +223,9 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
   }
 
   async function advance() {
+    if (live) throw new HttpError(409, 'Live data has no replay controls.');
     const meta = await getMeta();
-    if (meta.currentDay >= SEASON.days - 1) throw new HttpError(409, 'The simulated season has ended. Reset to replay it.');
+    if (meta.currentDay >= R0.days - 1) throw new HttpError(409, 'The simulated season has ended. Reset to replay it.');
     meta.currentDay += 1;
     await store.putMeta(meta);
     const notified = await notifyNew(meta.currentDay);
@@ -193,9 +233,10 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
   }
 
   async function setDay(day) {
+    if (live) throw new HttpError(409, 'Live data has no replay controls.');
     if (!Number.isInteger(day)) throw new HttpError(400, 'day must be a whole number');
     const meta = await getMeta();
-    meta.currentDay = Math.max(SEASON.firstPlayableDay, clampDay(day));
+    meta.currentDay = Math.max(R0.firstPlayableDay, clampDayTo(day, R0.days));
     await store.putMeta(meta);
     const notified = await notifyNew(meta.currentDay);
     return { notified, state: await state(meta.currentDay) };
@@ -240,13 +281,14 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const meta = await getMeta();
     const fingerprint = fnv(`${meta.runId}|${ward}|${Math.floor(Date.now() / DEDUPE_MS)}|${lines.map(l => l.toLowerCase().replace(/\s+/g, ' ')).sort().join('|')}`);
     if (store.claimFlag && !(await store.claimFlag(`bill|${fingerprint}`))) throw new HttpError(409, 'This bill was just submitted. Duplicates within 10 seconds are ignored.');
-    if (trusted) await store.incrementDay(ward, meta.currentDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome), pairKeys(syndromes));
+    const billDay = live ? Math.max(0, R0.todayIndex()) : meta.currentDay;
+    if (trusted) await store.incrementDay(ward, billDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome), pairKeys(syndromes));
     await store.putBill({
-      at: new Date().toISOString(), ward, day: meta.currentDay, source,
+      at: new Date().toISOString(), ward, day: billDay, source,
       medicines: items.map(i => i.generic), syndromes, ...(trusted ? {} : { held: true }), ...(by ? { by } : {})
     });
     return {
-      ward, day: meta.currentDay, date: dayToDate(meta.currentDay), source, aiUsed,
+      ward, day: billDay, date: dayToDate(billDay), source, aiUsed,
       linesRead: lines.length, items, syndromes, held: !trusted,
       ignoredLines: lines.length - items.length
     };
@@ -255,7 +297,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
   async function advice(ward, syndrome, dayParam, precomputed, { exact = false } = {}) {
     if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
     const meta = await getMeta();
-    const day = clampDay(Math.min(Number.isFinite(dayParam) ? dayParam : meta.currentDay, meta.currentDay));
+    const day = clampDayTo(Math.min(Number.isFinite(dayParam) ? dayParam : meta.currentDay, meta.currentDay), await seasonDays());
     const key = `${meta.runId}|advice${exact ? '' : '-public'}|${ward}|${syndrome}|${day}`;
     const cached = await store.getCache(key);
     if (cached) return cached;
@@ -286,8 +328,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
   function scenario() {
     return {
       note: 'Simulated monsoon season used for the demo. The detector is never told about these.',
-      outbreaks: OUTBREAKS.map(o => ({ ...o, startDate: dayToDate(o.start) })),
-      reportingChanges: VOLUME_JUMPS.map(v => ({ ...v, fromDate: dayToDate(v.fromDay) }))
+      outbreaks: R0.outbreaks.map(o => ({ ...o, startDate: dayToDate(o.start) })),
+      reportingChanges: R0.volumeJumps.map(v => ({ ...v, fromDate: dayToDate(v.fromDay) }))
     };
   }
 
@@ -300,8 +342,9 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
     if (!cases || typeof cases !== 'object') throw new HttpError(400, 'Enter case counts');
     const meta = await getMeta();
-    const d = day === undefined || day === null || day === '' ? meta.currentDay : Number(day);
-    if (!Number.isInteger(d) || d > meta.currentDay || d < Math.max(0, meta.currentDay - 13)) throw new HttpError(400, 'Report date must be within the last 14 days');
+    const ref = live ? Math.max(0, R0.todayIndex()) : meta.currentDay;
+    const d = day === undefined || day === null || day === '' ? ref : Number(day);
+    if (!Number.isInteger(d) || d > ref || d < Math.max(0, ref - 13)) throw new HttpError(400, 'Report date must be within the last 14 days');
     const rows = [];
     for (const s of SYNDROME_IDS) {
       const v = cases[s];
@@ -314,7 +357,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const at = new Date().toISOString();
     for (const r of rows) await store.putHospital({ runId: meta.runId, ward, day: d, syndrome: r.syndrome, cases: r.cases, by: user.username, at });
     const total = rows.reduce((a, r) => a + r.cases, 0);
-    await audit(user, 'hospital.report', `Ward ${ward}, ${dayToDate(d)}: ${total} cases across ${rows.length} groups`);
+    await audit(user, 'hospital.report', `${R0.cityLabel} ${ward}, ${dayToDate(d)}: ${total} cases across ${rows.length} groups`);
     return { ward, day: d, date: dayToDate(d), rows, total };
   }
 
@@ -335,9 +378,11 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
   async function createUser(input, actor) {
     await auth.seed();
     const u = { ...input, username: typeof input.username === 'string' ? input.username.trim().toLowerCase() : input.username, name: typeof input.name === 'string' ? input.name.trim() : input.name };
-    const problem = validateNewUser(u, w => !!wardById(w));
+    const problem = validateNewUser(u, w => ALL_WARDS.some(x => x.id === w));
     if (problem) throw new HttpError(400, problem);
-    const record = { username: u.username, name: u.name, role: u.role, ...(u.role === 'chemist' || u.role === 'hospital' ? { ward: u.ward } : {}), hash: await hashPassword(u.password), createdAt: new Date().toISOString() };
+    const scoped = u.role === 'chemist' || u.role === 'hospital';
+    const city = scoped ? cityOfWard(u.ward) : (u.role === 'gov' && (u.city === 'mumbai' || u.city === 'nashik') ? u.city : null);
+    const record = { username: u.username, name: u.name, role: u.role, ...(scoped ? { ward: u.ward } : {}), ...(city ? { city } : {}), hash: await hashPassword(u.password), createdAt: new Date().toISOString() };
     if (!(await store.putUser(record, { onlyIfNew: true }))) throw new HttpError(409, 'That username is already taken');
     await audit(actor, 'user.create', `${record.username} (${ROLES[record.role].label})`);
     return publicUser(record);
@@ -367,5 +412,5 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return store.listAudit ? store.listAudit(n) : [];
   }
 
-  return { reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
+  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }

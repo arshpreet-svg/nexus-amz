@@ -1,12 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createService } from '../src/core/service.mjs';
-import { createMemoryStore } from '../src/core/store-memory.mjs';
+import { createMemoryStore, createSharedMemory } from '../src/core/store-memory.mjs';
+import { createPlatform } from '../src/core/platform.mjs';
+import { loadDatasets } from '../src/load-datasets.mjs';
+import { parseCsv, buildDataset } from '../src/core/dataset.mjs';
 import { route } from '../src/core/router.mjs';
 import { hashPassword, verifyPassword, signToken, verifyToken, DEMO_USERS } from '../src/core/auth.mjs';
 
 const quiet = { error() {}, warn() {}, info() {} };
-const mk = () => createService({ store: createMemoryStore(), log: quiet, mode: 'local' });
+const NOW = () => Date.parse('2026-12-16T11:00:00+05:30');
+const DATA = loadDatasets();
+const mk = () => { const sh = createSharedMemory(); return createPlatform({ storeFor: () => createMemoryStore(sh), datasets: DATA, now: NOW, log: quiet, mode: 'local' }); };
+const mkSingle = () => createService({ store: createMemoryStore(), log: quiet, mode: 'local' });
 const demo = role => DEMO_USERS.find(u => u.role === role);
 
 async function login(svc, role) {
@@ -15,7 +21,7 @@ async function login(svc, role) {
   assert.equal(r.status, 200, `${role} login`);
   return r.body.token;
 }
-const call = (svc, token, method, path, body = {}, query = {}) => route(svc, method, path, query, body, { token });
+const call = (svc, token, method, path, body = {}, query = {}, workspace) => route(svc, method, path, query, body, { token, workspace });
 
 test('passwords are salted PBKDF2 hashes and verify only with the right password', async () => {
   const a = await hashPassword('Secret123'), b = await hashPassword('Secret123');
@@ -73,7 +79,7 @@ test('roles: each account reaches only what it should', async () => {
 
   // Simulation controls: super admin only.
   for (const r of ['gov', 'chemist', 'hospital']) assert.equal(await status(r, 'POST', '/api/sim/advance'), 403, r);
-  assert.equal(await status('admin', 'POST', '/api/sim/advance'), 200);
+  assert.equal((await call(svc, t.admin, 'POST', '/api/sim/advance', {}, {}, 'sim-mumbai')).status, 200);
   // User management and audit: super admin only.
   for (const r of ['gov', 'chemist', 'hospital']) { assert.equal(await status(r, 'GET', '/api/users'), 403); assert.equal(await status(r, 'GET', '/api/audit'), 403); }
   // Bills: chemist and admin.
@@ -86,7 +92,7 @@ test('roles: each account reaches only what it should', async () => {
   const slim = (await call(svc, t.chemist, 'GET', '/api/state')).body;
   assert.equal(slim.slim, true);
   assert.ok(!('counts' in slim) && !('events' in slim));
-  assert.equal(slim.wards.length, 24);
+  assert.equal(slim.wards.length, 6, 'Nashik chemist sees the six Nashik divisions');
   const full = (await call(svc, t.gov, 'GET', '/api/state')).body;
   assert.ok(full.counts && full.events);
   assert.equal(full.recentBills.length, 0, 'government does not see the raw bill feed');
@@ -99,27 +105,28 @@ test('a chemist can only report for their own ward and sees only their own bills
   assert.equal(r.status, 200);
   assert.equal(r.body.ward, demo('chemist').ward, 'ward is forced to the account ward');
   const admin = await login(svc, 'admin');
-  await call(svc, admin, 'POST', '/api/bills', { ward: 'A', text: 'Electral' });
+  await call(svc, admin, 'POST', '/api/bills', { ward: 'PV', text: 'Electral' }, {}, 'live-nashik');
   const mine = (await call(svc, chem, 'GET', '/api/bills/mine')).body.bills;
   assert.equal(mine.length, 1);
   assert.equal(mine[0].by, demo('chemist').username);
 });
 
 test('hospital reports are validated, scoped to the hospital ward, and feed the hospital series', async () => {
-  const svc = mk();
-  const hosp = await login(svc, 'hospital');
+  const P = mk();
+  const svc = P.forWorkspace('live-nashik');
+  const hosp = await login(P, 'hospital');
   const ward = demo('hospital').ward;
   const before = await svc.state();
   const day = before.currentDay;
   const base = before.hospital[ward].gastro[day];
 
-  assert.equal((await call(svc, hosp, 'POST', '/api/hospital', { cases: {} })).status, 400);
-  assert.equal((await call(svc, hosp, 'POST', '/api/hospital', { cases: { gastro: -1 } })).status, 400);
-  assert.equal((await call(svc, hosp, 'POST', '/api/hospital', { cases: { gastro: 2.5 } })).status, 400);
-  assert.equal((await call(svc, hosp, 'POST', '/api/hospital', { cases: { gastro: 3 }, day: day + 1 })).status, 400);
-  assert.equal((await call(svc, hosp, 'POST', '/api/hospital', { cases: { gastro: 3 }, day: day - 20 })).status, 400);
+  assert.equal((await call(P, hosp, 'POST', '/api/hospital', { cases: {} })).status, 400);
+  assert.equal((await call(P, hosp, 'POST', '/api/hospital', { cases: { gastro: -1 } })).status, 400);
+  assert.equal((await call(P, hosp, 'POST', '/api/hospital', { cases: { gastro: 2.5 } })).status, 400);
+  assert.equal((await call(P, hosp, 'POST', '/api/hospital', { cases: { gastro: 3 }, day: day + 1 })).status, 400);
+  assert.equal((await call(P, hosp, 'POST', '/api/hospital', { cases: { gastro: 3 }, day: day - 20 })).status, 400);
 
-  const ok = await call(svc, hosp, 'POST', '/api/hospital', { ward: 'A', cases: { gastro: 12, dengue: 0 } });
+  const ok = await call(P, hosp, 'POST', '/api/hospital', { ward: 'A', cases: { gastro: 12, dengue: 0 } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.ward, ward, 'ward is forced to the account ward');
   const after = await svc.state();
@@ -127,17 +134,17 @@ test('hospital reports are validated, scoped to the hospital ward, and feed the 
   assert.equal(after.hospitalReported[ward].gastro[day], 12);
 
   // Re-submitting the same day replaces that hospital's figure instead of double counting.
-  await call(svc, hosp, 'POST', '/api/hospital', { cases: { gastro: 5 } });
+  await call(P, hosp, 'POST', '/api/hospital', { cases: { gastro: 5 } });
   assert.equal((await svc.state()).hospital[ward].gastro[day], base + 5);
 
-  const mine = (await call(svc, hosp, 'GET', '/api/hospital')).body.reports;
+  const mine = (await call(P, hosp, 'GET', '/api/hospital')).body.reports;
   assert.ok(mine.every(r => r.by === demo('hospital').username));
-  const gov = await login(svc, 'gov');
-  assert.ok((await call(svc, gov, 'GET', '/api/hospital')).body.reports.length >= 2);
+  const gov = await login(P, 'gov');
+  assert.ok((await call(P, gov, 'GET', '/api/hospital', {}, {}, 'live-nashik')).body.reports.length >= 2);
 });
 
 test('reported hospital cases can confirm a chemist alert', async () => {
-  const svc = mk();
+  const svc = mkSingle();
   await svc.setDay(40);
   const st = await svc.state();
   const signal = st.events.find(e => e.stage === 'signal');
@@ -171,4 +178,65 @@ test('user management: create, sign in, change password, delete; guards hold', a
   assert.equal((await call(svc, gov, 'POST', '/api/users/password', { username: 'admin', password: 'hijack123' })).status, 403);
   const users = (await call(svc, admin, 'GET', '/api/users')).body.users;
   assert.ok(users.every(u => !('hash' in u)));
+});
+
+test('workspaces: each account only opens the cities it belongs to', async () => {
+  const P = mk();
+  assert.deepEqual(P.workspaces.map(w => w.id), ['live-nashik', 'sim-nashik', 'sim-mumbai']);
+  const ws = async user => {
+    const u = DEMO_USERS.find(x => x.username === user);
+    return (await route(P, 'POST', '/api/auth/login', {}, { username: u.username, password: u.password })).body;
+  };
+  assert.deepEqual((await ws('admin')).workspaces.map(w => w.id), ['live-nashik', 'sim-nashik', 'sim-mumbai']);
+  assert.deepEqual((await ws('nmc.health')).workspaces.map(w => w.id), ['live-nashik', 'sim-nashik']);
+  assert.deepEqual((await ws('chemist.panchavati')).workspaces.map(w => w.id), ['live-nashik', 'sim-nashik']);
+  assert.deepEqual((await ws('hospital.panchavati')).workspaces.map(w => w.id), ['live-nashik', 'sim-nashik']);
+  const bmc = await ws('bmc.health');
+  assert.deepEqual(bmc.workspaces.map(w => w.id), ['sim-mumbai']);
+  assert.equal((await call(P, bmc.token, 'GET', '/api/state', {}, {}, 'live-nashik')).status, 403);
+  const st = (await call(P, bmc.token, 'GET', '/api/state', {}, {}, 'sim-mumbai')).body;
+  assert.equal(st.workspace.city, 'mumbai');
+  assert.equal(st.wards.length, 24);
+});
+
+test('workspaces keep their data apart', async () => {
+  const P = mk();
+  const admin = (await route(P, 'POST', '/api/auth/login', {}, { username: 'admin', password: demo('admin').password })).body.token;
+  const before = (await call(P, admin, 'GET', '/api/state', {}, {}, 'sim-nashik')).body.stats.billsAnalysed;
+  const r = await call(P, admin, 'POST', '/api/bills', { ward: 'PV', text: 'Electral\nDolo 650' }, {}, 'live-nashik');
+  assert.equal(r.status, 200);
+  assert.equal((await call(P, admin, 'GET', '/api/state', {}, {}, 'sim-nashik')).body.stats.billsAnalysed, before);
+  assert.equal((await call(P, admin, 'POST', '/api/bills', { ward: 'PV', text: 'Dolo 650' }, {}, 'sim-mumbai')).status, 400, 'Nashik ward is not valid in Mumbai');
+  assert.equal((await call(P, admin, 'POST', '/api/sim/advance', {}, {}, 'live-nashik')).status, 409, 'no replay on live data');
+  assert.equal((await call(P, admin, 'POST', '/api/sim/advance', {}, {}, 'sim-nashik')).status, 200);
+});
+
+test('live workspace: dataset dates, partner hospital confirmation, and bills land on today', async () => {
+  const P = mk();
+  const live = P.forWorkspace('live-nashik');
+  const st = await live.state();
+  assert.equal(st.workspace.kind, 'live');
+  assert.equal(st.date, '2026-12-16');
+  assert.equal(st.wards.length, 6);
+  assert.equal(st.dataset.status, 'live');
+  const dengue = st.events.find(e => e.ward === 'PV' && e.syndrome === 'dengue');
+  assert.ok(dengue && dengue.active, 'the Nashik data carries an active dengue signal in Panchavati');
+  assert.equal(dengue.confirmedBy, 'hospital');
+  const bill = await live.addBill({ ward: 'NR', text: 'Electral' });
+  assert.equal(bill.date, '2026-12-16');
+});
+
+test('dataset loader: parses quoted CSV, rejects bad rows, needs data', () => {
+  const rows = parseCsv('a,b\n"x, y","say ""hi"""\n\n1,2\n');
+  assert.deepEqual(rows, [{ a: 'x, y', b: 'say "hi"' }, { a: '1', b: '2' }]);
+  const d = buildDataset({
+    chemistCsv: 'date,ward,total_bills,gastro\n2026-01-01,PV,10,2\n2026-01-02,ZZ,5,1\nbad,PV,1,1\n',
+    hospitalCsv: 'date,hospital,ward,dengue\n2026-01-03,H,PV,4\n', wardIds: ['PV']
+  });
+  assert.equal(d.startDate, '2026-01-01');
+  assert.equal(d.lastDay, 2);
+  assert.equal(d.meta.skippedRows, 2);
+  assert.equal(d.hospital.PV.dengue[2], 4);
+  assert.throws(() => buildDataset({ chemistCsv: 'date,ward\n', hospitalCsv: '', wardIds: ['PV'] }), /empty/);
+  assert.throws(() => buildDataset({ chemistCsv: 'date,ward,total_bills,gastro\n2026-01-01,PV,10,-3\n', wardIds: ['PV'] }), /whole number/);
 });

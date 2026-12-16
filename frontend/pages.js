@@ -1,4 +1,7 @@
 import { $, el, ico, toast, withBusy, fmtTime, ago, initials, modal, csv, download } from './ui.js';
+import { ALL_WARDS, CITIES } from './core/regions.js';
+
+const anyWard = id => ALL_WARDS.find(w => w.id === id);
 
 const ROLE_LABEL = { admin: 'Super admin', gov: 'Government', chemist: 'Chemist', hospital: 'Hospital' };
 const ACTION_LABEL = {
@@ -156,7 +159,7 @@ export function initPages(ctx) {
   /* ---------------- Users ---------------- */
   async function loadUsers() {
     const body = $('usersBody');
-    body.replaceChildren(...skRows(5));
+    body.replaceChildren(...skRows(6));
     try {
       const { users } = await api('GET', '/api/users');
       const me = getUser();
@@ -164,12 +167,13 @@ export function initPages(ctx) {
       body.replaceChildren(...users.map(u => el('tr', {},
         el('td', {}, el('div', { class: 'user-cell' }, el('span', { class: 'avatar sm ' + u.role, text: initials(u.name) }), el('span', {}, el('b', { text: u.name }), el('small', { class: 'cell-sub', text: `@${u.username}${u.username === me.username ? ' · you' : ''}` })))),
         el('td', {}, el('span', { class: 'role-tag ' + u.role, text: ROLE_LABEL[u.role] })),
-        el('td', { text: u.ward ? `${u.ward} · ${ctx.wardName(u.ward)}` : 'All wards' }),
+        el('td', { text: u.city ? CITIES[u.city].label : 'All cities' }),
+        el('td', { text: u.ward ? `${u.ward} · ${(anyWard(u.ward) || { name: '' }).name}` : '–' }),
         el('td', { text: u.createdAt ? fmtTime(u.createdAt) : '–' }),
         el('td', { class: 'num' }, el('div', { class: 'row-actions' },
           el('button', { type: 'button', class: 'btn sm', onclick: () => resetPassword(u) }, ico('key'), 'Reset password'),
           u.username === me.username ? null : el('button', { type: 'button', class: 'btn sm icon danger-ghost', 'aria-label': `Delete ${u.username}`, title: 'Delete user', onclick: () => deleteUser(u) }, ico('trash')))))));
-    } catch (ex) { body.replaceChildren(emptyRow(5, 'warn', ex.message)); }
+    } catch (ex) { body.replaceChildren(emptyRow(6, 'warn', ex.message)); }
   }
   async function resetPassword(u) {
     const ok = await modal({
@@ -188,18 +192,18 @@ export function initPages(ctx) {
     if (ok) { toast(`Deleted @${u.username}.`); loadUsers(); }
   }
   $('addUser').addEventListener('click', async () => {
-    const S = getState();
-    const wardOpts = [['', 'Not needed'], ...S.wards.slice().sort((a, b) => a.id.localeCompare(b.id)).map(w => [w.id, `${w.id} · ${w.name}`])];
+    const wardOpts = [['', 'Not needed'], ...ALL_WARDS.map(w => [w.id, `${CITIES[w.city].label} · ${w.id} ${w.name}`])];
     const made = await modal({
       title: 'Add user', confirm: 'Create account',
       fields: [
         { name: 'name', label: 'Display name', hint: 'For example, the pharmacy, hospital or department name.' },
         { name: 'username', label: 'Username', hint: 'Lower-case letters, numbers, dot, dash or underscore.' },
         { name: 'role', label: 'Role', type: 'select', options: Object.entries(ROLE_LABEL).map(([k, v]) => [k, v]), value: 'chemist' },
-        { name: 'ward', label: 'Ward', type: 'select', options: wardOpts, hint: 'Required for chemist and hospital accounts.' },
+        { name: 'city', label: 'City', type: 'select', options: [['', 'All cities'], ['nashik', 'Nashik'], ['mumbai', 'Mumbai']], hint: 'For government accounts. Chemist and hospital accounts take the city of their ward.' },
+        { name: 'ward', label: 'Ward or division', type: 'select', options: wardOpts, hint: 'Required for chemist and hospital accounts.' },
         { name: 'password', label: 'Initial password', type: 'password', autocomplete: 'new-password', hint: 'At least 8 characters, with a letter and a number.' }
       ],
-      onSubmit: async v => (await api('POST', '/api/users', { body: { ...v, ward: v.ward || undefined } })).user
+      onSubmit: async v => (await api('POST', '/api/users', { body: { ...v, ward: v.ward || undefined, city: v.city || undefined } })).user
     });
     if (made) { toast(`Created @${made.username}.`); loadUsers(); }
   });
@@ -236,5 +240,11 @@ export function initPages(ctx) {
     if (!$('histTable').closest('.view').hidden) renderHistory();
     if (!$('hospForm').closest('.view').hidden) fillDays();
   });
-  return { renderHistory };
+  // Called when the user switches workspace: everything below depends on the city and data set.
+  function reset() {
+    hospReady = false; hospRows = null; auditRows = null;
+    $('hospList').replaceChildren(); $('histHosp').replaceChildren(); $('histBody').replaceChildren(); $('timeline').replaceChildren();
+    $('histQ').value = ''; $('histStatus').value = ''; $('histStage').value = '';
+  }
+  return { renderHistory, reset };
 }

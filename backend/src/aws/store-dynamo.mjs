@@ -8,8 +8,11 @@ const ttl = days => Math.floor(Date.now() / 1000) + days * 86400;
 
 export function createDynamoStore(tableName, client = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true }
-})) {
+}), { ns = '' } = {}) {
   const T = tableName;
+  // Workspace namespace: '' keeps the original keys (simulated Mumbai); accounts, audit and the secret are shared.
+  const K = kind => (ns ? `${ns}#${kind}` : kind);
+  const keepForever = ns.startsWith('LIVE');
 
   async function queryAll(pk, extra = {}) {
     const out = [];
@@ -41,7 +44,7 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
   }
 
   const toItem = it => {
-    const item = { pk: 'DAY', sk: `${pad(it.day)}#${it.ward}`, ward: it.ward, day: it.day, total: it.total || 0 };
+    const item = { pk: K('DAY'), sk: `${pad(it.day)}#${it.ward}`, ward: it.ward, day: it.day, total: it.total || 0 };
     for (const s of SYNDROME_IDS) { item['c_' + s] = (it.c && it.c[s]) || 0; item['r_' + s] = (it.r && it.r[s]) || 0; }
     return item;
   };
@@ -54,17 +57,17 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
 
   return {
     async getMeta() {
-      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'META', sk: 'meta' } }));
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: K('META'), sk: 'meta' } }));
       return r.Item ? { currentDay: Number(r.Item.currentDay), runId: r.Item.runId, seededAt: r.Item.seededAt } : null;
     },
     async putMeta(m) {
-      await client.send(new PutCommand({ TableName: T, Item: { pk: 'META', sk: 'meta', ...m } }));
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('META'), sk: 'meta', ...m } }));
     },
     async replaceDays(items) {
       await batchWrite(items.map(it => ({ PutRequest: { Item: toItem(it) } })));
     },
     async getDays() {
-      return (await queryAll('DAY')).map(fromItem);
+      return (await queryAll(K('DAY'))).map(fromItem);
     },
     async incrementDay(ward, day, syndromes, rxSyndromes = [], pairs = []) {
       const names = { '#t': 'total', '#w': 'ward', '#d': 'day' };
@@ -74,35 +77,35 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
       rxSyndromes.forEach((s, i) => { names['#x' + i] = 'r_' + s; adds.push(`#x${i} :one`); });
       pairs.forEach((k, i) => { names['#p' + i] = 'p_' + k; adds.push(`#p${i} :one`); });
       await client.send(new UpdateCommand({
-        TableName: T, Key: { pk: 'DAY', sk: `${pad(day)}#${ward}` },
+        TableName: T, Key: { pk: K('DAY'), sk: `${pad(day)}#${ward}` },
         UpdateExpression: `SET #w = :w, #d = :d ADD ${adds.join(', ')}`,
         ExpressionAttributeNames: names, ExpressionAttributeValues: values
       }));
     },
     async putBill(b) {
       const sk = `${b.at}#${Math.random().toString(36).slice(2, 8)}`;
-      await client.send(new PutCommand({ TableName: T, Item: { pk: 'BILL', sk, ...b, expiresAt: ttl(30) } }));
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('BILL'), sk, ...b, expiresAt: ttl(30) } }));
     },
     async recentBills(n) {
-      const items = await queryAll('BILL', { ScanIndexForward: false, Limit: n });
+      const items = await queryAll(K('BILL'), { ScanIndexForward: false, Limit: n });
       return items.map(({ pk, sk, expiresAt, ...rest }) => rest);
     },
     async putLabel(l) {
-      await client.send(new PutCommand({ TableName: T, Item: { pk: 'LABEL', sk: `${l.runId}#${l.ward}#${l.syndrome}#${l.onset}`, ...l, expiresAt: ttl(90) } }));
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('LABEL'), sk: `${l.runId}#${l.ward}#${l.syndrome}#${l.onset}`, ...l, expiresAt: ttl(90) } }));
     },
     async getLabels(runId) {
-      return (await queryAll('LABEL')).filter(i => i.runId === runId).map(({ pk, sk, expiresAt, ...rest }) => rest);
+      return (await queryAll(K('LABEL'))).filter(i => i.runId === runId).map(({ pk, sk, expiresAt, ...rest }) => rest);
     },
     async hasFlag(k) {
-      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'FLAG', sk: k } }));
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: K('FLAG'), sk: k } }));
       return !!r.Item;
     },
     async setFlag(k) {
-      await client.send(new PutCommand({ TableName: T, Item: { pk: 'FLAG', sk: k, expiresAt: ttl(90) } }));
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('FLAG'), sk: k, expiresAt: ttl(90) } }));
     },
     async claimFlag(k, days = 1) {
       try {
-        await client.send(new PutCommand({ TableName: T, Item: { pk: 'FLAG', sk: k, expiresAt: ttl(days) }, ConditionExpression: 'attribute_not_exists(pk)' }));
+        await client.send(new PutCommand({ TableName: T, Item: { pk: K('FLAG'), sk: k, expiresAt: ttl(days) }, ConditionExpression: 'attribute_not_exists(pk)' }));
         return true;
       } catch (err) {
         if (err && err.name === 'ConditionalCheckFailedException') return false;
@@ -110,11 +113,11 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
       }
     },
     async getCache(k) {
-      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'CACHE', sk: k } }));
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: K('CACHE'), sk: k } }));
       return r.Item ? r.Item.value : null;
     },
     async putCache(k, v) {
-      await client.send(new PutCommand({ TableName: T, Item: { pk: 'CACHE', sk: k, value: v, expiresAt: ttl(90) } }));
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('CACHE'), sk: k, value: v, expiresAt: ttl(90) } }));
     },
     async getUser(username) {
       const r = await client.send(new GetCommand({ TableName: T, Key: { pk: 'USER', sk: username } }));
@@ -138,10 +141,10 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
       return (await queryAll('USER')).map(({ pk, sk, ...rest }) => rest);
     },
     async putHospital(r) {
-      await client.send(new PutCommand({ TableName: T, Item: { pk: 'HOSP', sk: `${r.runId}#${r.ward}#${r.syndrome}#${pad(r.day)}#${r.by}`, ...r, expiresAt: ttl(120) } }));
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('HOSP'), sk: `${r.runId}#${r.ward}#${r.syndrome}#${pad(r.day)}#${r.by}`, ...r, ...(keepForever ? {} : { expiresAt: ttl(120) }) } }));
     },
     async getHospital(runId) {
-      const items = await queryAll('HOSP', { KeyConditionExpression: 'pk = :pk AND begins_with(sk, :run)', ExpressionAttributeValues: { ':pk': 'HOSP', ':run': `${runId}#` } });
+      const items = await queryAll(K('HOSP'), { KeyConditionExpression: 'pk = :pk AND begins_with(sk, :run)', ExpressionAttributeValues: { ':pk': K('HOSP'), ':run': `${runId}#` } });
       return items.map(({ pk, sk, expiresAt, ...rest }) => ({ ...rest, day: Number(rest.day), cases: Number(rest.cases) }));
     },
     async putAudit(e) {

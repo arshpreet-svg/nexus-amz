@@ -1,24 +1,26 @@
 import { timingSafeEqual } from 'node:crypto';
-import { createService } from '../core/service.mjs';
+import { createPlatform } from '../core/platform.mjs';
+import { loadDatasets } from '../load-datasets.mjs';
 import { route } from '../core/router.mjs';
 import { createDynamoStore } from '../aws/store-dynamo.mjs';
 import { createTextractOcr } from '../aws/ocr-textract.mjs';
 import { createBedrockAi } from '../aws/ai-bedrock.mjs';
 import { createSnsNotify } from '../aws/notify-sns.mjs';
 
-let service;
-export function getService() {
-  if (!service) {
-    service = createService({
-      store: createDynamoStore(process.env.TABLE_NAME),
-      ocr: createTextractOcr(),
-      ai: process.env.AI_ENABLED === 'false' ? null : createBedrockAi(),
-      notify: process.env.TOPIC_ARN ? createSnsNotify(process.env.TOPIC_ARN) : null,
-      mode: 'aws',
+let platform;
+export function getPlatform() {
+  if (!platform) {
+    const ocr = createTextractOcr();
+    const ai = process.env.AI_ENABLED === 'false' ? null : createBedrockAi();
+    const notify = process.env.TOPIC_ARN ? createSnsNotify(process.env.TOPIC_ARN) : null;
+    platform = createPlatform({
+      storeFor: ns => createDynamoStore(process.env.TABLE_NAME, undefined, { ns }),
+      datasets: loadDatasets(),
+      ocr, ai, notify, mode: 'aws',
       authSecret: process.env.AUTH_SECRET || null
     });
   }
-  return service;
+  return platform;
 }
 
 export const handler = async event => {
@@ -33,7 +35,7 @@ export const handler = async event => {
       return respond(400, { error: 'Request body must be JSON' });
     }
   }
-  const res = await route(getService(), method, path, event.queryStringParameters || {}, body, { token: bearer(event.headers), simAllowed: simAllowed(event.headers), chemistTrusted: chemistTrusted(event.headers) });
+  const res = await route(getPlatform(), method, path, event.queryStringParameters || {}, body, { token: bearer(event.headers), workspace: (event.headers || {})['x-workspace'] || null, simAllowed: simAllowed(event.headers), chemistTrusted: chemistTrusted(event.headers) });
   return respond(res.status, res.body);
 };
 

@@ -1,12 +1,13 @@
-export function createMemoryStore() {
+// shared: pass the same object to several stores so they share accounts, the audit log and the signing secret.
+export function createSharedMemory() { return { users: new Map(), audit: [], secret: null }; }
+
+export function createMemoryStore(shared = createSharedMemory()) {
   let meta = null;
   let days = new Map();
   const flags = new Set(), cache = new Map();
   let bills = [];
   const labels = new Map();
-  const users = new Map(), hospital = new Map();
-  let audit = [];
-  let secret = null;
+  const users = shared.users, hospital = new Map();
   const key = (ward, day) => `${day}|${ward}`;
   const clone = o => JSON.parse(JSON.stringify(o));
   return {
@@ -40,8 +41,8 @@ export function createMemoryStore() {
     async listUsers() { return [...users.values()].map(clone); },
     async putHospital(r) { hospital.set(`${r.runId}|${r.ward}|${r.syndrome}|${r.day}|${r.by}`, clone(r)); },
     async getHospital(runId) { return [...hospital.values()].filter(r => r.runId === runId).map(clone); },
-    async putAudit(e) { audit.unshift(clone(e)); if (audit.length > 500) audit.length = 500; },
-    async listAudit(n) { return audit.slice(0, n).map(clone); },
-    async getSecret(fresh) { if (!secret) secret = fresh; return secret; }
+    async putAudit(e) { shared.audit.unshift(clone(e)); if (shared.audit.length > 500) shared.audit.length = 500; },
+    async listAudit(n) { return shared.audit.slice(0, n).map(clone); },
+    async getSecret(fresh) { if (!shared.secret) shared.secret = fresh; return shared.secret; }
   };
 }

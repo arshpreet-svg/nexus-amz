@@ -95,19 +95,20 @@ export function generateSeason(opts = {}) {
   const seed = opts.seed ?? SEASON.seed;
   const nz = { ...NOISE_OFF, ...opts };
   const items = [];
-  for (const w of WARDS) {
+  const wards = opts.wards || WARDS, jumps = opts.volumeJumps || VOLUME_JUMPS, outbreaks = opts.outbreakList || OUTBREAKS;
+  for (const w of wards) {
     for (let day = 0; day < SEASON.days; day++) {
       const rnd = mulberry32(hash(`${seed}|${w.id}|${day}`));
       const noise = mulberry32(hash(`noise|${seed}|${w.id}|${day}`));
       const weekday = new Date(dayToDate(day) + 'T00:00:00Z').getUTCDay();
       let volume = w.pop * BILLS_PER_LAKH * (weekday === 0 ? 0.75 : 1);
-      for (const j of VOLUME_JUMPS) if (j.ward === w.id && day >= j.fromDay) volume *= j.factor;
+      for (const j of jumps) if (j.ward === w.id && day >= j.fromDay) volume *= j.factor;
       if (nz.dropout && noise() < nz.dropout) volume *= 0.4 * noise();
       volume *= lognormal(nz.volSigma, noise);
       let total = count(volume, nz.nbTheta, rnd, noise);
       const c = {};
       for (const s of SYNDROME_IDS) c[s] = count(total * BASE_SHARE[s] * season(s, day) * lognormal(nz.synSigma, noise), nz.nbTheta, rnd, noise);
-      for (const o of (opts.outbreaks === false ? [] : OUTBREAKS)) {
+      for (const o of (opts.outbreaks === false ? [] : outbreaks)) {
         if (o.ward !== w.id) continue;
         const k = intensity(o, day);
         if (!k) continue;
@@ -131,12 +132,12 @@ export function generateSeason(opts = {}) {
 }
 
 export function hospitalCases(wardId, syndrome, day, opts = {}) {
-  const w = WARDS.find(x => x.id === wardId);
+  const w = (opts.wards || WARDS).find(x => x.id === wardId);
   if (!w || day < 0) return 0;
   const seed = opts.seed ?? SEASON.seed, delay = opts.delay ?? HOSPITAL_DELAY;
   const rnd = mulberry32(hash(`hosp|${seed}|${wardId}|${syndrome}|${day}`));
   let lambda = w.pop * BILLS_PER_LAKH * BASE_SHARE[syndrome] * 0.12 * season(syndrome, day);
-  for (const o of OUTBREAKS) {
+  for (const o of (opts.outbreakList || OUTBREAKS)) {
     if (o.ward !== wardId) continue;
     const amount = o.syndrome === syndrome ? o.extra : (o.also[syndrome] || 0);
     lambda += amount * 0.45 * intensity(o, day - delay);

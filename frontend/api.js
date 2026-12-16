@@ -1,5 +1,5 @@
-import { createService } from './core/service.js';
-import { createMemoryStore } from './core/store-memory.js';
+import { createPlatform } from './core/platform.js';
+import { createMemoryStore, createSharedMemory } from './core/store-memory.js';
 import { route } from './core/router.js';
 
 const BASE = (typeof window !== 'undefined' && window.AUSHADH_API_BASE) || '';
@@ -19,6 +19,22 @@ export function setToken(t, remember = false) {
   } catch {}
 }
 export const hasToken = () => !!token;
+
+const WS_KEY = 'aushadhWorkspace';
+let workspace = (() => { try { return sessionStorage.getItem(WS_KEY) || localStorage.getItem(WS_KEY) || ''; } catch { return ''; } })();
+export const getWorkspace = () => workspace;
+export function setWorkspace(id) {
+  workspace = id || '';
+  try { sessionStorage.setItem(WS_KEY, workspace); localStorage.setItem(WS_KEY, workspace); } catch {}
+}
+
+async function fetchDatasets() {
+  const get = async f => { try { const r = await fetch('data/nashik/' + f, { cache: 'no-cache' }); return r.ok ? r.text() : ''; } catch { return ''; } };
+  const [chemistCsv, hospitalCsv, metaText] = await Promise.all([get('chemist_daily.csv'), get('hospital_cases.csv'), get('dataset.json')]);
+  let meta = {};
+  try { meta = JSON.parse(metaText || '{}'); } catch {}
+  return chemistCsv || hospitalCsv ? { nashik: { chemistCsv, hospitalCsv, meta } } : {};
+}
 
 function demoKey() {
   try {
@@ -50,7 +66,8 @@ export async function init() {
     return j;
   } catch {
     mode = 'offline';
-    offline = createService({ store: createMemoryStore(), mode: 'browser', log: { error() {} } });
+    const shared = createSharedMemory();
+    offline = createPlatform({ storeFor: () => createMemoryStore(shared), datasets: await fetchDatasets(), mode: 'browser', log: { error() {} } });
     return { ok: true, ocr: false, ai: false, notify: false };
   }
 }
@@ -64,7 +81,7 @@ function expired(status, path) {
 
 export async function api(method, path, { query, body } = {}) {
   if (mode === 'offline') {
-    const res = await route(offline, method, path, query || {}, body || {}, { token });
+    const res = await route(offline, method, path, query || {}, body || {}, { token, workspace: workspace || null });
     if (res.status >= 400) { expired(res.status, path); throw new Error(res.body.error || 'Request failed'); }
     return res.body;
   }
@@ -76,6 +93,7 @@ export async function api(method, path, { query, body } = {}) {
       headers: {
         ...(body ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(workspace ? { 'x-workspace': workspace } : {}),
         ...(KEY ? { 'x-demo-key': KEY } : {}),
         ...(chemistCode() ? { 'x-chemist-code': chemistCode() } : {})
       },

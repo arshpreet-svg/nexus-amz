@@ -158,9 +158,9 @@ export function calibrateThreshold(matrices, { budget = 1, grid = CUSUM_GRID, mi
   return last;
 }
 
-export function buildMatrix(items, uptoDay) {
+export function buildMatrix(items, uptoDay, wardIds = WARD_IDS) {
   const counts = {}, totals = {}, rx = {};
-  for (const w of WARD_IDS) {
+  for (const w of wardIds) {
     totals[w] = new Array(uptoDay + 1).fill(0);
     counts[w] = {};
     rx[w] = {};
@@ -196,8 +196,8 @@ export function officialDay(hospitalSeries, from, t) {
   return null;
 }
 
-export function analyze(items, day, hospitalFn, detector = defaultDetector) {
-  return analyzeMatrix(buildMatrix(items, day), day, hospitalFn, detector);
+export function analyze(items, day, hospitalFn, detector = defaultDetector, wardIds = WARD_IDS) {
+  return analyzeMatrix(buildMatrix(items, day, wardIds), day, hospitalFn, detector);
 }
 
 export function rxAlertDay(scores, from, to) {
@@ -207,7 +207,7 @@ export function rxAlertDay(scores, from, to) {
 
 export function analyzeMatrix({ counts, totals, rx = null }, day, hospitalFn, detector = defaultDetector) {
   const levels = {}, wardTop = {}, events = [];
-  for (const w of WARD_IDS) {
+  for (const w of Object.keys(counts)) {
     levels[w] = {};
     let top = { level: 'normal', syndrome: null, z: 0, ratio: 1 };
     for (const s of SYNDROME_IDS) {

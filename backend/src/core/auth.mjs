@@ -11,12 +11,21 @@ export const ROLE_IDS = Object.keys(ROLES);
 export const can = (user, perm) => !!(user && ROLES[user.role] && ROLES[user.role].can.includes(perm));
 
 // Demo accounts created on first start. Passwords can be changed by the super admin.
+// Nashik accounts can open live data and the Nashik simulation; Mumbai has a simulation only.
 export const DEMO_USERS = [
   { username: 'admin', password: 'Admin@2026', name: 'Platform administrator', role: 'admin' },
-  { username: 'bmc.health', password: 'Health@2026', name: 'BMC Epidemiology Cell', role: 'gov' },
-  { username: 'chemist.ke', password: 'Chemist@2026', name: 'Sai Medical Stores', role: 'chemist', ward: 'K/E' },
-  { username: 'hospital.me', password: 'Hospital@2026', name: 'Govandi Municipal Hospital', role: 'hospital', ward: 'M/E' }
+  { username: 'nmc.health', password: 'Health@2026', name: 'NMC Health Department', role: 'gov', city: 'nashik' },
+  { username: 'chemist.panchavati', password: 'Chemist@2026', name: 'Shree Medical, Panchavati', role: 'chemist', ward: 'PV', city: 'nashik' },
+  { username: 'hospital.panchavati', password: 'Hospital@2026', name: 'Partner hospital, Peth Road', role: 'hospital', ward: 'PV', city: 'nashik' },
+  { username: 'bmc.health', password: 'Health@2026', name: 'BMC Epidemiology Cell', role: 'gov', city: 'mumbai' }
 ];
+
+// Which workspaces (data sets) an account may open, in display order.
+export function workspacesFor(user, workspaces) {
+  if (!user) return [];
+  if (user.role === 'admin') return workspaces;
+  return workspaces.filter(w => !user.city || w.city === user.city);
+}
 
 const SESSION_HOURS = 12;
 const ITERATIONS = 60_000;
@@ -83,7 +92,7 @@ export async function verifyToken(token, secret, now = Date.now()) {
   return p;
 }
 
-export const publicUser = u => u && ({ username: u.username, name: u.name, role: u.role, roleLabel: ROLES[u.role]?.label, ward: u.ward || null, createdAt: u.createdAt || null });
+export const publicUser = u => u && ({ username: u.username, name: u.name, role: u.role, roleLabel: ROLES[u.role]?.label, ward: u.ward || null, city: u.city || null, createdAt: u.createdAt || null });
 
 export function validateNewUser({ username, password, name, role, ward }, wardExists) {
   if (typeof username !== 'string' || !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) return 'Username must be 3 to 32 characters: lower-case letters, numbers, dot, dash or underscore.';
