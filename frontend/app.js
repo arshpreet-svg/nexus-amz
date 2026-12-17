@@ -158,6 +158,7 @@ function render() {
   const onAws = online && health.mode === 'aws';
   const mode = $('mode');
   mode.dataset.state = onAws ? 'aws' : online ? 'local' : 'offline';
+  mode.hidden = onAws;
   mode.querySelector('span').textContent = onAws ? 'Live on AWS' : online ? 'Local server' : 'Offline demo';
   renderStatus(online, onAws);
   renderWorkspaceChrome();

@@ -5,7 +5,7 @@
 1. Deploy to staging first: `DEMO_KEY=<long random value> ./scripts/deploy.sh ap-south-1 "" aushadh-radar-staging`. Check it, then deploy the real stack the same way with the alert email.
 2. Confirm the SNS subscription email from AWS (the alert email stays pending until you click it).
 3. In the Bedrock console, make sure model access for the configured model is on. Open `/api/advice?ward=M/E&syndrome=gastro` on the live URL: `"source"` should say `ai`, not `template`. Template is a safe fallback, not a failure.
-4. Open `https://<url>/#key=<value>` once in the demo browser. The badge should read "Live on AWS". Open the plain URL in a private window: it should read "Offline demo (in browser)" (the lock working).
+4. Open `https://<url>/#key=<value>` once in the demo browser. The mode badge is hidden on AWS; the Simulation line shows the key worked. Open the plain URL in a private window: it should read "Offline demo (in browser)" (the lock working).
 5. Press Restart, then Play season once to the end. Press Restart again.
 6. Warm the Lambdas by loading the page and pressing Next day twice, five minutes before going on.
 7. Keep a second tab on the plain URL. It always works, even with no network, and is the fallback.

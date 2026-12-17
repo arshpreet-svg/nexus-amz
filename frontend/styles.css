@@ -90,6 +90,7 @@ svg{flex:none}
 .top-actions{display:flex;align-items:center;gap:10px}
 .env{font-size:12px;font-weight:600;color:var(--amber);background:var(--amber-50);border:1px solid #f1dfb6;padding:5px 10px;border-radius:99px;white-space:nowrap;cursor:help}
 .mode{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:5px 11px;border-radius:99px;background:var(--panel);border:1px solid var(--line);white-space:nowrap}
+.mode[hidden]{display:none}
 .mode i{width:7px;height:7px;border-radius:50%;background:var(--faint)}
 .mode[data-state=aws] i{background:#1aa36f;box-shadow:0 0 0 3px #1aa36f26;animation:live 2s ease-in-out infinite}
 .mode[data-state=local] i{background:var(--blue)}
