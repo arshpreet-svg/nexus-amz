@@ -116,13 +116,14 @@
         <div class="field line">
           <label for="lgPass">Password</label>
           <div class="input-icon"><svg><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required><button type="button" class="peek" id="lgPeek" aria-label="Show password"><svg><use href="#i-eye"/></svg></button></div>
+          <span class="caps-hint" id="lgCaps" hidden>Caps Lock is on</span>
         </div>
         <div class="login-row">
           <label class="check"><input type="checkbox" id="lgRemember"> Remember me</label>
-          <span class="muted small">Forgot it? Ask your administrator.</span>
         </div>
-        <p class="err" id="lgErr" hidden></p>
+        <div class="login-alert" id="lgErr" role="alert" hidden></div>
         <button class="btn primary block" type="submit" id="lgSubmit"><span>Sign in</span></button>
+        <p class="login-help">Forgot your password? Ask your administrator to reset it.</p>
       </form>
     </section>
   </div>

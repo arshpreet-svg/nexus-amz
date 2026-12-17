@@ -821,9 +821,7 @@ function showLogin(message) {
   ME = null;
   $('app').hidden = true; $('picker').hidden = true;
   $('login').hidden = false;
-  const err = $('lgErr');
-  err.hidden = !message;
-  if (message) err.replaceChildren(ico('warn'), message);
+  if (message) loginError('Session ended', message, [], 'info'); else clearLoginError();
   finishBoot();
   setTimeout(() => $('lgUser').focus(), 50);
 }
@@ -985,12 +983,38 @@ $('lgPeek').addEventListener('click', () => {
   $('lgPeek').setAttribute('aria-label', p.type === 'password' ? 'Show password' : 'Hide password');
   $('lgPeek').classList.toggle('on', p.type === 'text');
 });
+// Sign-in feedback: a clear title and next step, with the fields that need attention marked.
+function loginError(title, text, fields = [], tone = 'error') {
+  const box = $('lgErr');
+  box.className = `login-alert ${tone}`;
+  box.replaceChildren(el('span', { class: 'la-icon' }, ico(tone === 'info' ? 'clock' : 'warn')), el('div', {}, el('b', { text: title }), el('span', { text })));
+  box.hidden = false;
+  for (const id of ['lgUser', 'lgPass']) $(id).closest('.field').classList.toggle('invalid', fields.includes(id));
+  if (tone === 'error') { box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop'); }
+}
+function clearLoginError() {
+  $('lgErr').hidden = true;
+  for (const id of ['lgUser', 'lgPass']) $(id).closest('.field').classList.remove('invalid');
+}
+for (const id of ['lgUser', 'lgPass']) $(id).addEventListener('input', () => {
+  $(id).closest('.field').classList.remove('invalid');
+  if (!document.querySelector('#loginForm .field.invalid') && !$('lgErr').classList.contains('info')) $('lgErr').hidden = true;
+});
+const capsCheck = e => { if (e.getModifierState) $('lgCaps').hidden = !e.getModifierState('CapsLock'); };
+$('lgPass').addEventListener('keydown', capsCheck);
+$('lgPass').addEventListener('keyup', capsCheck);
+$('lgPass').addEventListener('blur', () => { $('lgCaps').hidden = true; });
+
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   const username = $('lgUser').value.trim(), password = $('lgPass').value;
-  const err = $('lgErr');
-  if (!username || !password) { err.hidden = false; err.replaceChildren(ico('warn'), 'Enter your username and password.'); return; }
-  err.hidden = true;
+  if (!username || !password) {
+    const missing = [!username && 'lgUser', !password && 'lgPass'].filter(Boolean);
+    loginError('A detail is missing', !username && !password ? 'Enter your username and password to continue.' : !username ? 'Enter your username to continue.' : 'Enter your password to continue.', missing);
+    $(missing[0]).focus();
+    return;
+  }
+  clearLoginError();
   await withBusy($('lgSubmit'), 'Signing in', async () => {
     try {
       const r = await api('POST', '/api/auth/login', { body: { username, password } });
@@ -999,8 +1023,12 @@ $('loginForm').addEventListener('submit', async e => {
       enter(r.user, r.workspaces, true);
       toast(`Signed in as ${r.user.name}`);
     } catch (ex) {
-      err.hidden = false; err.replaceChildren(ico('warn'), ex.message);
-      $('loginForm').classList.remove('shake'); void $('loginForm').offsetWidth; $('loginForm').classList.add('shake');
+      if (/wrong username or password/i.test(ex.message)) {
+        loginError('Couldn\u2019t sign you in', 'That username and password don\u2019t match. Check for typos, or whether Caps Lock is on.', ['lgUser', 'lgPass']);
+        $('lgPass').select();
+      } else if (/reach the server/i.test(ex.message)) {
+        loginError('Can\u2019t reach the server', 'Check your internet connection and try again.');
+      } else loginError('Sign-in didn\u2019t work', ex.message);
     }
   });
 });
