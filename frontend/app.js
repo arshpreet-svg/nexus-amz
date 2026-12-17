@@ -400,11 +400,11 @@ async function loadSources(force = false) {
             : [el('tr', { class: 'empty-row' }, el('td', { colspan: groups.length + (withBills ? 2 : 1) }, el('div', { class: 'src-none' }, ico('info'), emptyText)))],
           rows.length ? el('tr', { class: 'src-total' }, el('td', {}, el('b', { text: 'Total used by the detector' })), withBills ? el('td', { class: 'num', text: v(totalRow.bills) }) : null,
             groups.map(g => el('td', { class: 'num' + (g.id === sel.syndrome ? ' hl' : ''), text: v(totalRow.counts[g.id]) }))) : null))));
-    box.replaceChildren(header, ...notes,
+    box.replaceChildren(...[header, ...notes,
       tbl('Chemist bills', r.chemist, r.total, true, 'No chemist bills in this range.'),
       r.held ? el('p', { class: 'src-note' }, ico('clock'), `${r.held} bill${r.held === 1 ? ' was' : 's were'} held for verification and not counted.`) : null,
       tbl('Hospital cases', r.hospital, { counts: r.hospitalTotal }, false, 'No hospital reports for this ward in this range.'),
-      r.masked ? el('p', { class: 'src-note' }, ico('shield'), 'Counts from 1 to 4 show as <5 to protect privacy. The super admin can see exact figures.') : null);
+      r.masked ? el('p', { class: 'src-note' }, ico('shield'), 'Counts from 1 to 4 show as <5 to protect privacy. The super admin can see exact figures.') : null].filter(Boolean));
   } catch (err) { box.replaceChildren(el('p', { class: 'err' }, ico('warn'), err.message)); }
 }
 $('srcPreset').addEventListener('change', () => loadSources());
