@@ -52,13 +52,14 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     const c = {};
     const r = {};
     for (const s of SYNDROME_IDS) { c[s] = Number(item['c_' + s] || 0); r[s] = Number(item['r_' + s] || 0); }
-    return { ward: item.ward, day: Number(item.day), total: Number(item.total || 0), c, r };
+    const q = item.q_l ? { l: Number(item.q_l), u: Number(item.q_u || 0) } : null;
+    return { ward: item.ward, day: Number(item.day), total: Number(item.total || 0), c, r, ...(q ? { q } : {}) };
   };
 
   return {
     async getMeta() {
       const r = await client.send(new GetCommand({ TableName: T, Key: { pk: K('META'), sk: 'meta' } }));
-      return r.Item ? { currentDay: Number(r.Item.currentDay), runId: r.Item.runId, seededAt: r.Item.seededAt } : null;
+      return r.Item ? { currentDay: Number(r.Item.currentDay), runId: r.Item.runId, seededAt: r.Item.seededAt, ...(r.Item.dictVersion ? { dictVersion: r.Item.dictVersion } : {}) } : null;
     },
     async putMeta(m) {
       await client.send(new PutCommand({ TableName: T, Item: { pk: K('META'), sk: 'meta', ...m } }));
@@ -69,13 +70,14 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
     async getDays() {
       return (await queryAll(K('DAY'))).map(fromItem);
     },
-    async incrementDay(ward, day, syndromes, rxSyndromes = [], pairs = []) {
+    async incrementDay(ward, day, syndromes, rxSyndromes = [], pairs = [], quality = null) {
       const names = { '#t': 'total', '#w': 'ward', '#d': 'day' };
       const values = { ':one': 1, ':w': ward, ':d': day };
       const adds = ['#t :one'];
       syndromes.forEach((s, i) => { names['#s' + i] = 'c_' + s; adds.push(`#s${i} :one`); });
       rxSyndromes.forEach((s, i) => { names['#x' + i] = 'r_' + s; adds.push(`#x${i} :one`); });
       pairs.forEach((k, i) => { names['#p' + i] = 'p_' + k; adds.push(`#p${i} :one`); });
+      if (quality) { names['#ql'] = 'q_l'; names['#qu'] = 'q_u'; values[':ql'] = quality.l; values[':qu'] = quality.u; adds.push('#ql :ql', '#qu :qu'); }
       await client.send(new UpdateCommand({
         TableName: T, Key: { pk: K('DAY'), sk: `${pad(day)}#${ward}` },
         UpdateExpression: `SET #w = :w, #d = :d ADD ${adds.join(', ')}`,
@@ -89,6 +91,17 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
         ExpressionAttributeNames: { '#w': 'ward', '#d': 'day', '#f': field === 'total' ? 'total' : 'c_' + field },
         ExpressionAttributeValues: { ':w': ward, ':d': day, ':delta': delta }
       }));
+    },
+    async touchChemist(ward, day, by) {
+      await client.send(new UpdateCommand({
+        TableName: T, Key: { pk: K('COV'), sk: `${pad(day)}#${ward}` },
+        UpdateExpression: 'SET #w = :w, #d = :d ADD #by :by',
+        ExpressionAttributeNames: { '#w': 'ward', '#d': 'day', '#by': 'by' },
+        ExpressionAttributeValues: { ':w': ward, ':d': day, ':by': new Set([by]) }
+      }));
+    },
+    async getCoverage() {
+      return (await queryAll(K('COV'))).map(i => ({ ward: i.ward, day: Number(i.day), n: i.by ? i.by.size : 0 }));
     },
     async putBill(b) {
       const sk = `${b.at}#${Math.random().toString(36).slice(2, 8)}`;

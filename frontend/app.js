@@ -161,6 +161,7 @@ function render() {
   renderStatus(online, onAws);
   renderWorkspaceChrome();
   renderHero();
+  renderDataQuality();
   renderFeed();
   if (S.slim) return;
   const live = isLive();
@@ -976,9 +977,20 @@ function renderExplain(ev) {
     ['Expected', `about ${x.expected}`],
     ['Ward volume', x.wardDailyBills == null ? '-' : `about ${x.wardDailyBills} bills a day`]
   ];
-  box.replaceChildren(
+  box.replaceChildren(...[
     el('h3', { text: 'Why this alert fired' }),
     el('ol', {}, x.lines.map(l => el('li', { text: l }))),
+    (ev.flags || []).length ? el('div', { class: 'flags' }, el('b', { text: 'Check first' }), el('ul', {}, ev.flags.map(f => el('li', {}, el('b', { text: f.label + (f.detail ? ` (${f.detail})` : '') + ': ' }), f.text)))) : null,
     el('div', { class: 'nums' }, nums.map(([k, v]) => el('span', {}, `${k}: `, el('b', { text: String(v) }))))
-  );
+  ].filter(Boolean));
+}
+
+function renderDataQuality() {
+  const box = $('dqBanner');
+  const dq = S && S.dataQuality;
+  const parts = [];
+  if (dq && dq.dictionaryChanged) parts.push(`The medicine dictionary changed (${dq.dictionaryWas} to ${dq.dictVersion}). Bills recorded before the change were classified with the older list, so compare trends across the change with care.`);
+  if (dq && dq.unknownSpikeWards && dq.unknownSpikeWards.length) parts.push(`Many bill lines could not be matched to a medicine in ${dq.unknownSpikeWards.join(', ')}. Counts there may be unreliable.`);
+  box.hidden = !parts.length;
+  box.replaceChildren(...parts.map(t => el('p', { text: t })));
 }

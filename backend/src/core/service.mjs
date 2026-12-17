@@ -4,7 +4,8 @@ import { parseCsv } from './dataset.mjs';
 import { suppressSmall, MIN_CELL, publicTotals, publicWards, publicScore, TOTAL_STEP } from './privacy.mjs';
 import { wardMultipliers } from './feedback.mjs';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.mjs';
-import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById } from './medicines.mjs';
+import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById, DICT_VERSION } from './medicines.mjs';
+import { flagsFor, unknownSpike } from './confounders.mjs';
 import { templateAdvice } from './advice.mjs';
 import { buildExplain } from './explain.mjs';
 import { createAuth, publicUser, validateNewUser, passwordProblem, hashPassword, ROLES } from './auth.mjs';
@@ -59,8 +60,9 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const add = it => {
       const k = `${it.day}|${it.ward}`;
       const cur = m.get(k);
-      if (!cur) { m.set(k, { ward: it.ward, day: it.day, total: it.total || 0, c: { ...(it.c || {}) }, r: { ...(it.r || {}) } }); return; }
+      if (!cur) { m.set(k, { ward: it.ward, day: it.day, total: it.total || 0, c: { ...(it.c || {}) }, r: { ...(it.r || {}) }, ...(it.q ? { q: { ...it.q } } : {}) }); return; }
       cur.total += it.total || 0;
+      if (it.q) cur.q = { l: ((cur.q && cur.q.l) || 0) + it.q.l, u: ((cur.q && cur.q.u) || 0) + it.q.u };
       for (const [s, v] of Object.entries(it.c || {})) cur.c[s] = (cur.c[s] || 0) + v;
       for (const [s, v] of Object.entries(it.r || {})) cur.r[s] = (cur.r[s] || 0) + v;
     };
@@ -89,12 +91,12 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
 
   async function reset() {
     if (live) {
-      const meta = { currentDay: 0, runId: 'live', seededAt: new Date().toISOString() };
+      const meta = { currentDay: 0, runId: 'live', seededAt: new Date().toISOString(), dictVersion: DICT_VERSION };
       await store.putMeta(meta);
       return meta;
     }
     await store.replaceDays(R0.seed());
-    const meta = { currentDay: R0.firstPlayableDay, runId: Date.now().toString(36), seededAt: new Date().toISOString() };
+    const meta = { currentDay: R0.firstPlayableDay, runId: Date.now().toString(36), seededAt: new Date().toISOString(), dictVersion: DICT_VERSION };
     await store.putMeta(meta);
     return meta;
   }
@@ -114,6 +116,15 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return (xs, totals, t, w) => (mult[w] ? cusumSeries(xs, totals, t, 10, thresholds(CUSUM_H * mult[w], true)) : defaultDetector(xs, totals, t));
   }
 
+  async function coverageFn() {
+    if (R0.coverage) return R0.coverage;
+    if (!store.getCoverage) return null;
+    const rows = await store.getCoverage();
+    if (!rows.length) return null;
+    const m = new Map(rows.map(r => [`${r.ward}|${r.day}`, r.n]));
+    return (w, d) => { let best = 0; for (let k = d - 6; k <= d; k++) best = Math.max(best, m.get(`${w}|${k}`) || 0); return best; };
+  }
+
   async function compute(day) {
     const meta = await getMeta();
     const mult = await adjustments(meta.runId);
@@ -122,6 +133,14 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const R = analyze(items, day, hospitalFnFor(rep), detectorFor(mult), WARD_IDS);
     R.adjust = mult;
     R.reported = rep;
+    const quality = {};
+    for (const w of WARD_IDS) {
+      const sp = unknownSpike(items.filter(i => i.ward === w), day);
+      if (sp) quality[w] = sp;
+    }
+    R.quality = quality;
+    const coverage = await coverageFn(items);
+    for (const e of R.events) e.flags = flagsFor(e, { dateOf: dayToDate, coverage, quality });
     return R;
   }
 
@@ -159,7 +178,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
       workspace: wsInfo, ...(live ? { dataset: R0.dataset } : {}),
       syndromes: SYNDROMES, levels: LEVELS,
       wards: publicWards(WARDS.map(w => ({ ...w, top: R.wardTop[w.id], scores: R.levels[w.id] })), R.counts, day),
-      events: R.events.map(({ trigger, ...e }) => ({
+      events: R.events.map(({ trigger, broad, ...e }) => ({
         ...e, peakRatio: e.peakRatio == null ? e.peakRatio : +e.peakRatio.toFixed(1), onsetDate: dayToDate(e.onset), officialDate: e.official == null ? null : dayToDate(e.official),
         explain: buildExplain({ ...e, trigger }, {
           cells: R.counts[e.ward][e.syndrome], wardTotals: R.totals[e.ward], alertZ: CUSUM_H * ((R.adjust || {})[e.ward] || 1),
@@ -167,6 +186,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
         })
       })),
       counts: shown.counts, totals: publicTotals(R.totals), hospital: hospitalMatrix(day, R.reported), hospitalReported: R.reported,
+      dataQuality: { dictVersion: DICT_VERSION, dictionaryChanged: !!(meta.dictVersion && meta.dictVersion !== DICT_VERSION), dictionaryWas: meta.dictVersion || null, unknownSpikeWards: Object.keys(R.quality || {}) },
       privacy: { minCell: MIN_CELL, hiddenCells: shown.hidden, totalsRoundedTo: TOTAL_STEP, derivedFieldsMasked: true, liveFeed: privileged },
       feedback: { labels: Object.fromEntries(labelRows.map(l => [`${l.ward}|${l.syndrome}|${l.onset}`, l.verdict])), thresholdScale: R.adjust || {} },
       stats: {
@@ -200,7 +220,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
         const intro = stage === 'signal'
           ? 'This is an early signal from chemist sales. It is not yet visible in hospital reports. Prepare and verify.\n\n'
           : (e.confirmedBy === 'prescriptions' ? 'Prescription-only medicines for the same symptom group are rising too. Treat this as confirmed.' : 'Hospital reports now show the same rise. Treat this as confirmed.') + lead + '\n\n';
-        const message = `${intro}${adv.text}\n\nOpen the dashboard to see the ward's trend.\nSignal date: ${dayToDate(day)}.`;
+        const caution = e.flags && e.flags.length ? `Check first: ${e.flags.map(f => f.label.toLowerCase()).join('; ')}.\n\n` : '';
+        const message = `${intro}${caution}${adv.text}\n\nOpen the dashboard to see the ward's trend.\nSignal date: ${dayToDate(day)}.`;
         if (notify) {
           try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
         }
@@ -266,6 +287,7 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     if (!lines.length) throw new HttpError(422, 'No text could be read from the bill. Try a clearer photo or type the medicines.');
 
     const { items, unmatched } = classifyLines(lines);
+    const quality = { l: lines.length, u: unmatched.length };
     let aiUsed = false;
     if (ai && unmatched.length) {
       try {
@@ -283,9 +305,12 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     const fingerprint = fnv(`${meta.runId}|${ward}|${Math.floor(Date.now() / DEDUPE_MS)}|${lines.map(l => l.toLowerCase().replace(/\s+/g, ' ')).sort().join('|')}`);
     if (store.claimFlag && !(await store.claimFlag(`bill|${fingerprint}`))) throw new HttpError(409, 'This bill was just submitted. Duplicates within 10 seconds are ignored.');
     const billDay = live ? Math.max(0, R0.todayIndex()) : meta.currentDay;
-    if (trusted) await store.incrementDay(ward, billDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome), pairKeys(syndromes));
+    if (trusted) {
+      await store.incrementDay(ward, billDay, syndromes, items.filter(i => i.rx && i.syndrome).map(i => i.syndrome), pairKeys(syndromes), quality);
+      if (by && store.touchChemist) await store.touchChemist(ward, billDay, by);
+    }
     await store.putBill({
-      at: new Date().toISOString(), ward, day: billDay, source,
+      at: new Date().toISOString(), ward, day: billDay, source, dictVersion: DICT_VERSION,
       medicines: items.map(i => i.generic), syndromes, ...(trusted ? {} : { held: true }), ...(by ? { by } : {})
     });
     return {

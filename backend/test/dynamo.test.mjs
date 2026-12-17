@@ -33,12 +33,24 @@ function fakeDynamo() {
         return { Items: page.map(r => structuredClone(r)), LastEvaluatedKey: more ? { pk, sk: page[page.length - 1].sk } : undefined };
       }
       if (name === 'UpdateCommand') {
-        assert.match(i.UpdateExpression, /^SET #w = :w, #d = :d ADD #t :one(, #[sxp]\d+ :one)*$/);
         const key = k(i.Key.pk, i.Key.sk);
         const row = rows.get(key) || { pk: i.Key.pk, sk: i.Key.sk };
+        if (/ADD #by :by$/.test(i.UpdateExpression)) {
+          assert.equal(i.UpdateExpression, 'SET #w = :w, #d = :d ADD #by :by');
+          assert.ok(i.ExpressionAttributeValues[':by'] instanceof Set);
+          row.ward = i.ExpressionAttributeValues[':w']; row.day = i.ExpressionAttributeValues[':d'];
+          row.by = new Set([...(row.by || []), ...i.ExpressionAttributeValues[':by']]);
+          rows.set(key, row);
+          return {};
+        }
+        assert.match(i.UpdateExpression, /^SET #w = :w, #d = :d ADD #t :one(, #[sxp]\d+ :one)*(, #ql :ql, #qu :qu)?$/);
         row.ward = i.ExpressionAttributeValues[':w']; row.day = i.ExpressionAttributeValues[':d'];
         for (const [alias, attr] of Object.entries(i.ExpressionAttributeNames)) {
           if (alias === '#t' || alias.startsWith('#s')) row[attr] = (row[attr] || 0) + 1;
+        }
+        if (i.ExpressionAttributeValues[':ql'] != null) {
+          row.q_l = (row.q_l || 0) + i.ExpressionAttributeValues[':ql'];
+          row.q_u = (row.q_u || 0) + i.ExpressionAttributeValues[':qu'];
         }
         rows.set(key, row);
         return {};

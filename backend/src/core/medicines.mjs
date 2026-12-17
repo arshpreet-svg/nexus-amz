@@ -8,6 +8,7 @@ export const SYNDROMES = [
   { id: 'respiratory', label: 'Cough / respiratory', short: 'Respiratory', hint: 'Cough syrups, antihistamines' }
 ];
 export const SYNDROME_IDS = SYNDROMES.map(s => s.id);
+export const DICT_VERSION = '2026-12-17.1';
 export const syndromeById = id => SYNDROMES.find(s => s.id === id) || null;
 
 const RX_ONLY = new Set(['Doxycycline', 'Artemether + lumefantrine', 'Chloroquine', 'Primaquine', 'Azithromycin', 'Amoxicillin + clavulanate', 'Ofloxacin + ornidazole', 'Norfloxacin + tinidazole', 'Metronidazole', 'Ondansetron']);

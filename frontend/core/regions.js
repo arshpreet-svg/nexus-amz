@@ -1,6 +1,6 @@
 // Cities, wards and the workspaces built on them.
 import { WARDS as MUMBAI_WARDS } from './wards.js';
-import { generateSeason, hospitalCases, SEASON, OUTBREAKS, VOLUME_JUMPS } from './simulate.js';
+import { generateSeason, hospitalCases, simulatedCoverage, SEASON, OUTBREAKS, VOLUME_JUMPS } from './simulate.js';
 
 // Nashik Municipal Corporation's six administrative divisions. Populations in lakh (approximate).
 // col/row place each division on the schematic map (north at top, Godavari flowing west to east).
@@ -31,7 +31,7 @@ export const NASHIK_OUTBREAKS = [
   { ward: 'NR', syndrome: 'gastro', start: 37, peak: 43, end: 53, extra: 14, also: { fever: 3 },
     story: 'Contaminated supply after a pipeline repair in Nashik Road' }
 ];
-export const NASHIK_JUMPS = [{ ward: 'CD', fromDay: 30, factor: 1.6, story: '9 new chemists in CIDCO start reporting' }];
+export const NASHIK_JUMPS = [{ ward: 'CD', fromDay: 30, factor: 1.6, chemists: 9, story: '9 new chemists in CIDCO start reporting' }];
 const NASHIK_SEED = 4;
 
 export const WORKSPACES = [
@@ -70,7 +70,8 @@ export function simRegion(city) {
     seed: () => generateSeason(opts),
     hospitalBase: (w, s, d) => hospitalCases(w, s, d, opts),
     outbreaks: mumbai ? OUTBREAKS : NASHIK_OUTBREAKS,
-    volumeJumps: mumbai ? VOLUME_JUMPS : NASHIK_JUMPS
+    volumeJumps: mumbai ? VOLUME_JUMPS : NASHIK_JUMPS,
+    coverage: (w, d) => simulatedCoverage(w, d, mumbai ? MUMBAI_WARDS : NASHIK_WARDS, mumbai ? VOLUME_JUMPS : NASHIK_JUMPS)
   };
 }
 
@@ -85,6 +86,6 @@ export function liveRegion(city, dataset, now = () => Date.now()) {
     todayIndex: () => daysBetween(dataset.startDate, istDate(now())),
     baseDays: () => dataset.days,
     hospitalBase,
-    outbreaks: [], volumeJumps: []
+    outbreaks: [], volumeJumps: [], coverage: null
   };
 }

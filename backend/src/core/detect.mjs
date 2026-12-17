@@ -205,13 +205,17 @@ export function rxAlertDay(scores, from, to) {
   return null;
 }
 
+export const BROAD_RATIO = 1.5, BROAD_MIN_RECENT = 6, BROAD_OTHERS = 3;
+
 export function analyzeMatrix({ counts, totals, rx = null }, day, hospitalFn, detector = defaultDetector) {
   const levels = {}, wardTop = {}, events = [];
   for (const w of Object.keys(counts)) {
     levels[w] = {};
     let top = { level: 'normal', syndrome: null, z: 0, ratio: 1 };
+    const all = {};
+    for (const s of SYNDROME_IDS) all[s] = detector(counts[w][s], totals[w], day, w);
     for (const s of SYNDROME_IDS) {
-      const scores = detector(counts[w][s], totals[w], day, w);
+      const scores = all[s];
       const rxScores = rx && RX_SHARE[s] > 0 ? cusumSeries(rx[w][s], totals[w], day, Math.max(3, Math.ceil(10 * RX_SHARE[s]))) : null;
       const sc = scores[day];
       levels[w][s] = sc;
@@ -230,7 +234,8 @@ export function analyzeMatrix({ counts, totals, rx = null }, day, hospitalFn, de
           active: day - ep.last < 3, levelNow: sc.level, official, lead: official == null ? null : official - ep.onset,
           rxOnset, rxLag: rxOnset == null ? null : rxOnset - ep.onset,
           stage: confirmedBy ? 'confirmed' : 'signal', confirmedBy,
-          trigger: { ...scores[ep.onset] }
+          trigger: { ...scores[ep.onset] },
+          broad: SYNDROME_IDS.filter(o => o !== s && all[o][ep.onset] && all[o][ep.onset].ratio >= BROAD_RATIO && all[o][ep.onset].recent >= BROAD_MIN_RECENT).length
         });
       }
     }

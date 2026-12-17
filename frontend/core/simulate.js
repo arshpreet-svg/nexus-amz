@@ -15,7 +15,16 @@ export const OUTBREAKS = [
     story: 'Leptospirosis after the Day 40 cloudburst flooded Malad' }
 ];
 
-export const VOLUME_JUMPS = [{ ward: 'L', fromDay: 35, factor: 1.7, story: '15 new chemists in Kurla start reporting' }];
+export const VOLUME_JUMPS = [{ ward: 'L', fromDay: 35, factor: 1.7, chemists: 15, story: '15 new chemists in Kurla start reporting' }];
+
+export const CHEMISTS_PER_LAKH = 2.4;
+export function simulatedCoverage(wardId, day, wards = WARDS, jumps = VOLUME_JUMPS) {
+  const w = wards.find(x => x.id === wardId);
+  if (!w) return 0;
+  let n = Math.round(w.pop * CHEMISTS_PER_LAKH);
+  for (const j of jumps) if (j.ward === wardId && day >= j.fromDay) n += j.chemists || 0;
+  return n;
+}
 
 export const HOSPITAL_DELAY = 7;
 
