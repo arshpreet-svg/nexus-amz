@@ -2,12 +2,12 @@
 
 | Part | Speaker | Time | Words |
 |---|---|---|---|
-| 1. Introduction | Arshpreet | 0:00 to 0:38 | 95 |
-| 2. Why this project and what is unique | Adit | 0:38 to 1:12 | 90 |
-| 3. Live demo | Tejas | 1:12 to 2:05 | 125 |
-| 4. COVID, results and close | Payal | 2:05 to 3:00 | 120 |
+| 1. Introduction | Arshpreet | 0:00 to 0:38 | 90 |
+| 2. Why this project and what is unique | Adit | 0:38 to 1:12 | 93 |
+| 3. Live demo | Tejas | 1:12 to 2:05 | 115 |
+| 4. COVID, results and close | Payal | 2:05 to 3:00 | 116 |
 
-About 430 spoken words, which is 2 minutes 50 seconds at 150 words a minute. Read it aloud once with a timer.
+About 415 spoken words, which is 2 minutes 45 seconds at 150 words a minute. Read it aloud once with a timer.
 
 **Setup before you start (Tejas):** signed in as **admin**, in the **Simulation · Mumbai** workspace, season on Restart, on the Overview page. The admin can open the chemist, officer and hospital pages, so Tejas never logs out. Square brackets are clicks, not spoken.
 
