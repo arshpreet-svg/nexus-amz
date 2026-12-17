@@ -8,7 +8,7 @@ export const SYNDROMES = [
   { id: 'respiratory', label: 'Cough / respiratory', short: 'Respiratory', hint: 'Cough syrups, antihistamines' }
 ];
 export const SYNDROME_IDS = SYNDROMES.map(s => s.id);
-export const DICT_VERSION = '2026-12-17.1';
+export const DICT_VERSION = '2026-12-17.2';
 export const syndromeById = id => SYNDROMES.find(s => s.id === id) || null;
 
 const RX_ONLY = new Set(['Doxycycline', 'Artemether + lumefantrine', 'Chloroquine', 'Primaquine', 'Azithromycin', 'Amoxicillin + clavulanate', 'Ofloxacin + ornidazole', 'Norfloxacin + tinidazole', 'Metronidazole', 'Ondansetron']);
@@ -61,9 +61,7 @@ function matches(text, alias) {
   return (' ' + text + ' ').includes(' ' + alias) || text.includes(alias);
 }
 
-export function matchMedicine(line) {
-  const text = normalize(line);
-  if (!text) return null;
+function exactMatch(text) {
   let best = null;
   for (const e of ENTRIES) {
     for (const a of e.aliases) {
@@ -73,14 +71,65 @@ export function matchMedicine(line) {
   return best;
 }
 
-export function classifyLines(lines) {
+const LOOKALIKES = new Set(['metrogel', 'zincovit', 'zincofer', 'electrol', 'calpoll']);
+const FUZZY_MIN_LEN = 6;
+
+function editDistance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur.push(v);
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > limit) return limit + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function fuzzyMatch(text) {
+  const words = text.split(' ');
+  let best = null, tie = false;
+  for (const e of ENTRIES) {
+    for (const a of e.aliases) {
+      if (a.replace(/ /g, '').length < FUZZY_MIN_LEN) continue;
+      const k = a.split(' ').length;
+      const limit = a.length >= 10 ? 2 : 1;
+      for (let i = 0; i + k <= words.length; i++) {
+        const w = words.slice(i, i + k).join(' ');
+        if (w[0] !== a[0] || LOOKALIKES.has(w)) continue;
+        const d = editDistance(w, a, limit);
+        if (d > limit) continue;
+        if (!best || d < best.dist || (d === best.dist && a.length > best.alias.length)) { best = { generic: e.generic, syndrome: e.syndrome, alias: a, dist: d, fuzzy: true }; tie = false; }
+        else if (d === best.dist && e.generic !== best.generic && a.length === best.alias.length) tie = true;
+      }
+    }
+  }
+  return tie ? null : best;
+}
+
+export function matchMedicine(line, { fuzzy = true } = {}) {
+  const text = normalize(line);
+  if (!text) return null;
+  return exactMatch(text) || (fuzzy ? fuzzyMatch(text) : null);
+}
+
+export function classifyLines(lines, { fuzzy = true } = {}) {
   const items = [], unmatched = [];
   for (const raw of lines) {
     const line = String(raw || '').trim();
     if (!line) continue;
-    const m = matchMedicine(line);
-    if (m) items.push({ line, generic: m.generic, syndrome: m.syndrome, source: 'dictionary', rx: RX_ONLY.has(m.generic) });
+    const m = matchMedicine(line, { fuzzy });
+    if (m) items.push({ line, generic: m.generic, syndrome: m.syndrome, source: m.fuzzy ? 'dictionary-fuzzy' : 'dictionary', rx: RX_ONLY.has(m.generic) });
     else unmatched.push(line);
   }
   return { items, unmatched };
+}
+
+export function medicineAliases() {
+  return ENTRIES.flatMap(e => e.aliases.map(alias => ({ alias, generic: e.generic, syndrome: e.syndrome })));
 }
