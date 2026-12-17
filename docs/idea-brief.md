@@ -12,7 +12,7 @@ India's disease surveillance runs through IDSP and municipal health departments.
 
 In India, people go to the **chemist first**. A family with diarrhoea buys ORS and zinc. Someone with dengue-like fever buys paracetamol and papaya-leaf tablets for platelets. After wading through flood water, people ask for doxycycline. Mumbai has thousands of chemists, and almost all of them print a bill for every sale.
 
-**Chemist sales are an early, free and city-wide signal of what is making people sick.** Health systems abroad already use this approach, called syndromic surveillance, with pharmacy sales data. In India nobody collects it.
+**Chemist sales are an early, free and city-wide signal of what is making people sick.** Health systems abroad already use this approach, called syndromic surveillance, with pharmacy sales data. We found no open or published Indian chemist-sales surveillance system.
 
 ## The solution
 
@@ -44,3 +44,10 @@ Across 45 held-out simulated seasons (135 hidden outbreaks):
 - **Chemists** report bills in seconds. Health departments can encourage this through chemist associations, or link it to e-pharmacy and GST billing software.
 - **Ward medical officers and BMC epidemiologists** get alerts and plan responses.
 - **City health leadership** sees the city-wide picture on the dashboard.
+
+
+## Related work and novelty
+
+Pharmacy-sales surveillance is not new. It exists in the US and Europe: the US National Retail Data Monitor collected over-the-counter sales for outbreak detection, and Sabhnani, Neill and colleagues published methods for finding anomalous patterns in pharmacy retail data. A published patent application, WO2001073616, also concerns using retail sales data for health monitoring. Aushadh Radar does not claim to have invented the idea. Pharmacy-sales surveillance exists in the US and Europe. Aushadh Radar adapts it to India: bill photos read by Textract and Bedrock, mapped to BMC wards, with prescription-sales confirmation and officer feedback, and an evaluation that discloses its assumptions. We found no open or published Indian chemist-sales surveillance system, but we did not run a formal search of Indian sources, so we do not say that none exists.
+
+**Open check before any novelty or patent claim.** The legal status and family of WO2001073616 were not verified: the Google Patents page could not be fetched in the build session and a web search returned nothing about it. Someone must open it on Google Patents, Espacenet or WIPO Patentscope and record here whether it is granted, lapsed or withdrawn, and in which countries. The three prior-art references above were named from memory of the literature and have not been opened in this repository's session; open each one before quoting it.

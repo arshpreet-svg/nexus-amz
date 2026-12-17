@@ -26,6 +26,8 @@ Do not say "7.5 days" or "90 of 90". Those were the old numbers. Say "about a we
 
 ## Likely questions
 
+**"Isn't this already done abroad?"** Yes, and we say so. Pharmacy-sales surveillance exists in the US and Europe (for example the US National Retail Data Monitor, and published work by Sabhnani and Neill). We adapt it to India: bill photos read by Textract and Bedrock, mapped to BMC wards, with prescription-sales confirmation and officer feedback, and an evaluation that discloses its assumptions. We found no open or published Indian system, though we have not searched exhaustively. Do not claim the patent position is clear: that check is still open.
+
 - **Is this real data?** No. Simulated outbreaks, noise and hospital reports. We say so on screen. The detector never sees where the outbreaks are, and the test seasons were never used to tune it.
 - **Why not just use Google Trends or hospital data?** Hospital data lags by design. Chemist sales are the earliest signal we can get from a city-wide, already-digitised source.
 - **What stops a new chemist joining from causing a false alarm?** The share-of-bills gate. Without it, false alarms from the reporting jump rise sharply (see the evidence tables).
