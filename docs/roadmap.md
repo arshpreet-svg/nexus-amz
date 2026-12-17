@@ -8,14 +8,14 @@ Status words: **done** means built and tested in this repository. **partly** mea
 | Confounder flags (festival, chemist coverage, unmatched lines, broad rise) | partly | stockouts, price changes, month-start refills, lagged official counts; festival dates not checked against the official notice; the broad-rise flag did not separate real from false outbreaks in simulation |
 | Signal export (CSV) and IHIP mapping | partly | Form S and current IHIP formats not read; emails to BMC and NCDC are unsent drafts |
 | Daily counts upload | partly | needs a real chemist to try it; prescription counts not accepted |
-| Bill-reading accuracy | not measured | needs real bills; scorer and protocol exist |
+| Bill-reading accuracy | partly | on real bills: not measured (needs real bills; scorer and protocol exist). On simulated bills: the dictionary step alone finds 91% of medicines at light character errors, 77% at moderate and 60% at heavy, with precision above 99% (`docs/ocr-sim-eval.md`). Textract and the Bedrock fallback are not measured |
 | Officer-approved resident advisories | partly | Marathi and Hindi text needs a native-speaker review; bulk SMS rules in India (sender registration, template approval) not checked; live delivery never run |
 | Chemist stock reminders | partly | email and SMS delivery never run against real SNS; SMS in India needs sender registration |
 | News stream | not started | see below |
 | Real ward boundaries | not started | needs BMC shapefiles |
-| Farrington-style baseline | not started | the current baseline is a 14-day window |
+| Farrington-style baseline | partly | a simplified quasi-Poisson version already runs in the benchmark (`backend/src/eval/methods.mjs`); the official method and package are not used |
 | Devanagari bill reading | not started | needs real Marathi and Hindi bills |
-| Equity analysis (which wards are under-covered) | not started | needs real coverage data |
+| Equity analysis (which wards are under-covered) | partly | simulated check by ward bill volume in `docs/equity-eval.md`; real coverage data and ward populations are missing |
 
 ## Antibiotic-resistance roadmap (idea only, not built)
 
@@ -27,6 +27,10 @@ A scheduled job could read local news feeds, tag headlines that mention a ward a
 
 ## Production settings
 
-- Set `ChemistCodes` in the stack parameters before real chemists are onboarded. With it empty, every bill is trusted.
+- Set `ChemistCodes` in the stack parameters before real chemists are onboarded. With it empty, every bill is trusted. Deploy with `REQUIRE_CHEMIST_CODES=yes CHEMIST_CODES=code1,code2 ./scripts/deploy.sh ...` to make the stack refuse an empty list.
 - `ResidentDelivery`, `StockReminders` and `Helpline` default to off or empty.
 - Three CloudWatch alarms (API errors, detector errors, API 5xx) publish to the alert topic. They have not been triggered in a real deployment.
+
+## Spatial scan on fresh seeds (simulated)
+
+`docs/spatial-eval-fresh.md` repeats the neighbouring-ward scan on seeds 401 to 445. The scan caught more weak outbreaks than the single-ward detector (43 against 30 of 45 in the weak case), but raised about four times as many false alerts elsewhere (1.09 against 0.27 per season). It is not shipped.

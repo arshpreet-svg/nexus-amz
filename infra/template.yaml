@@ -31,6 +31,12 @@ Parameters:
     NoEcho: true
     Description: Optional comma-separated chemist codes. When set, bills without a valid code are stored but held apart and never counted by the detector. Leave empty to trust every bill.
 
+  RequireChemistCodes:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['no', 'yes']
+    Description: Set to yes for a real deployment. The stack then refuses to deploy unless ChemistCodes is filled in, so bills from unknown chemists are never counted.
+
   ResidentDelivery:
     Type: String
     Default: 'off'
@@ -45,6 +51,13 @@ Parameters:
     Type: String
     Default: ''
     Description: Helpline number printed at the end of drafted resident advisories. Leave empty to omit it.
+
+Rules:
+  CodesWhenRequired:
+    RuleCondition: !Equals [!Ref RequireChemistCodes, 'yes']
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ChemistCodes, '']]
+        AssertDescription: RequireChemistCodes is yes, so ChemistCodes must list at least one chemist code.
 
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, '']]

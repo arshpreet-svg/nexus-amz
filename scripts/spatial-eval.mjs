@@ -8,7 +8,8 @@ import { SYNDROME_IDS } from '../backend/src/core/medicines.mjs';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const CENTER = 'H/E', SYN = 'gastro', START = 24, PEAK = 35, END = 46;
-const history = Array.from({ length: 10 }, (_, i) => 201 + i), tests = Array.from({ length: 45 }, (_, i) => 301 + i);
+const TEST_FIRST = Number(process.argv[2] || 301), HIST_FIRST = Number(process.argv[3] || 201), OUT = process.argv[4] || 'spatial-eval.md';
+const history = Array.from({ length: 10 }, (_, i) => HIST_FIRST + i), tests = Array.from({ length: 45 }, (_, i) => TEST_FIRST + i);
 
 function poisson(l, rnd) {
   if (l <= 0) return 0;
@@ -78,6 +79,6 @@ const cases = [['Strong centre, weak neighbours', 10, 4], ['Weak centre, weak ne
 const rows = cases.map(([label, c, n]) => ({ label, c, n, ...evaluate(c, n) }));
 let md = `# Spatial scan across neighbouring wards (experiment)\n\nWards are neighbours when their cells touch in the dashboard's schematic grid (eight-neighbourhood). That is a drawing convenience, not real ward adjacency, which needs the BMC ward map. A planted ${SYN} outbreak starts in ward ${CENTER} and spills into its ${NEIGHBOURS[CENTER].length} neighbours, days ${START} to ${END}, peak per day extra bills shown below. The scan is an expectation-based Poisson scan over each ward plus its neighbours, with its threshold (log-likelihood ratio ${lambda}) set on 10 outbreak-free seasons so it gives at most 1 false episode per season. Detected means an alert on the right group in the right cluster; the shipped detector is credited for an alert in any ward of the cluster. Results are over ${tests.length} held-out seasons.\n\n| Case | Peak extra bills per day: centre, each neighbour | Shipped detector: detected | Delay from start | Scan: detected | Delay from start |\n|---|---|---|---|---|---|\n${rows.map(r => `| ${r.label} | ${r.c}, ${r.n} | ${r.cuFound}/${tests.length} | ${r.cuDelay} | ${r.scFound}/${tests.length} | ${r.scDelay} |`).join('\n')}\n\nFalse alerts per season elsewhere: shipped detector ${rows[0].cuFa}, scan ${rows[0].scFa}.\n`;
 const reading = 'The scan flags weak, spread-out outbreaks a little earlier and a little more often than the single-ward detector (by a day or so, and 2 to 5 outbreaks out of 45). It does this at about 1 false episode per season against 0.36 for the shipped detector, so the comparison is not budget-matched and the gap could shrink or vanish at equal false-alarm rates. The planted spillover and the schematic adjacency are our own assumptions. The scan is therefore kept as a tested module and an experiment. It is not wired into the dashboard.';
-md += '\n## Reading\n\n' + reading + '\n';
-await writeFile(join(root, 'docs', 'spatial-eval.md'), md);
+md += OUT === 'spatial-eval.md' ? '\n## Reading\n\n' + reading + '\n' : `\n## Seeds\n\nTest seeds ${TEST_FIRST} to ${TEST_FIRST + 44}; threshold set on seeds ${HIST_FIRST} to ${HIST_FIRST + 9}. Compare with docs/spatial-eval.md, which uses other seeds. All outbreaks are simulated.\n`;
+await writeFile(join(root, 'docs', OUT), md);
 console.log(md);

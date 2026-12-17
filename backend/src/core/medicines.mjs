@@ -84,3 +84,7 @@ export function classifyLines(lines) {
   }
   return { items, unmatched };
 }
+
+export function medicineAliases() {
+  return ENTRIES.flatMap(e => e.aliases.map(alias => ({ alias, generic: e.generic, syndrome: e.syndrome })));
+}
