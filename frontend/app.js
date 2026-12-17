@@ -79,6 +79,7 @@ function renderStatus(online, onAws) {
     ['Bedrock · Claude', health.ai ? 'On' : 'Off', health.ai],
     ['SNS alerts', health.notify ? 'On' : 'Off', health.notify]
   ];
+  if (!$('services')) return;
   $('services').replaceChildren(...rows.map(([k, v, on]) => el('li', {}, el('span', { class: 'dot' + (on ? ' on' : online ? '' : ' warn') }), k, el('small', { text: v }))));
   if (!online) $('services').append(el('li', { class: 'side-note', text: 'Offline demo: the full pipeline runs in your browser.' }));
 }
@@ -765,7 +766,7 @@ function wsBlurb(w) {
   const r = ME.role;
   if (w.kind === 'live') {
     if (r === 'chemist') return `Report real bills from your pharmacy. They count towards ${w.cityLabel}'s live surveillance.`;
-    if (r === 'hospital') return 'Submit real daily case counts from Peth Road, Panchavati. They confirm or rule out chemist alerts.';
+    if (r === 'hospital') return 'Submit real daily case counts from your hospital. They confirm or rule out chemist alerts.';
     return `Partner-hospital and chemist reports across ${w.cityLabel}'s ${w.wards} ${w.units}. Alerts here go to ward teams.`;
   }
   if (r === 'chemist' || r === 'hospital') return 'Practice reporting in a simulated season. Nothing you submit here touches live data.';
@@ -781,7 +782,7 @@ function showPicker() {
     el('p', { text: wsBlurb(w) }),
     el('span', { class: 'pick-meta' },
       el('span', { text: `${w.wards} ${w.body} ${w.units}` }),
-      w.kind === 'live' ? el('span', { text: 'Partner hospital · Peth Road' }) : el('span', { text: 'Jun to Aug 2026 replay' })),
+      w.kind === 'live' ? el('span', { text: 'Partnered with a hospital' }) : el('span', { text: 'Jun to Aug 2026 replay' })),
     el('span', { class: 'pick-go' }, 'Open', ico('chev')))));
   finishBoot();
 }
@@ -879,7 +880,7 @@ function signOut() {
 const demoBox = $('demoAccounts');
 const DEMO_ICON = { admin: 'shield', gov: 'dash', chemist: 'bill', hospital: 'hospital' };
 const DEMO_LABEL = { admin: 'Super admin', gov: 'Government', chemist: 'Chemist', hospital: 'Hospital' };
-for (const u of DEMO_USERS) {
+for (const u of demoBox ? DEMO_USERS : []) {
   demoBox.append(el('button', {
     type: 'button', class: `demo-acc ${u.role}`, onclick: () => {
       $('lgUser').value = u.username; $('lgPass').value = u.password;

@@ -16,7 +16,7 @@ export const DEMO_USERS = [
   { username: 'admin', password: 'Admin@2026', name: 'Platform administrator', role: 'admin' },
   { username: 'nmc.health', password: 'Health@2026', name: 'NMC Health Department', role: 'gov', city: 'nashik' },
   { username: 'chemist.panchavati', password: 'Chemist@2026', name: 'Shree Medical, Panchavati', role: 'chemist', ward: 'PV', city: 'nashik' },
-  { username: 'hospital.panchavati', password: 'Hospital@2026', name: 'Partner hospital, Peth Road', role: 'hospital', ward: 'PV', city: 'nashik' },
+  { username: 'hospital.panchavati', password: 'Hospital@2026', name: 'Partner hospital', role: 'hospital', ward: 'PV', city: 'nashik' },
   { username: 'bmc.health', password: 'Health@2026', name: 'BMC Epidemiology Cell', role: 'gov', city: 'mumbai' }
 ];
 
