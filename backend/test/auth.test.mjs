@@ -307,3 +307,58 @@ test('hospital CSV import: own ward only, validates rows, replaces figures and f
   assert.equal((await P.forWorkspace('live-nashik').state()).hospital.PV.gastro[d14], before[d14] + 2, 're-import replaces, does not add');
   assert.equal((await call(P, hosp, 'POST', '/api/hospital/import', { csv: 'foo,bar\n1,2\n' }, {}, 'live-nashik')).status, 400);
 });
+
+test('sources: officials can trace a ward-day back to the dataset, each chemist and each hospital', async () => {
+  const P = mk();
+  const tok = async role => (await route(P, 'POST', '/api/auth/login', {}, { username: demo(role).username, password: demo(role).password })).body.token;
+  const admin = await tok('admin'), gov = await tok('gov'), chem = await tok('chemist'), hosp = await tok('hospital');
+  await call(P, chem, 'POST', '/api/bills', { text: 'Electral\nZinconia 20 mg' }, {}, 'live-nashik');
+  await call(P, chem, 'POST', '/api/bills', { text: 'Dolo 650' }, {}, 'live-nashik');
+  await call(P, hosp, 'POST', '/api/hospital', { cases: { gastro: 3 } }, {}, 'live-nashik');
+  assert.equal((await call(P, chem, 'GET', '/api/sources', {}, { ward: 'PV' }, 'live-nashik')).status, 403);
+  assert.equal((await call(P, hosp, 'GET', '/api/sources', {}, { ward: 'PV' }, 'live-nashik')).status, 403);
+
+  const r = (await call(P, admin, 'GET', '/api/sources', {}, { ward: 'PV' }, 'live-nashik')).body;
+  assert.equal(r.fromDate, '2026-12-16');
+  assert.equal(r.toDate, '2026-12-16');
+  const sum = k => r.chemist.reduce((a, x) => a + x.bills, 0);
+  assert.equal(sum(), r.total.bills, 'sources add up to the total');
+  const shop = r.chemist.find(x => x.kind === 'chemist');
+  assert.equal(shop.by, 'chemist.panchavati');
+  assert.equal(shop.bills, 2);
+  assert.equal(shop.counts.gastro, 1);
+  assert.ok(r.chemist.some(x => x.kind === 'dataset'));
+  assert.ok(r.hospital.some(x => x.kind === 'dataset' && /Partner hospital/.test(x.label)));
+  const viaApp = r.hospital.find(x => x.kind === 'hospital');
+  assert.equal(viaApp.counts.gastro, 3);
+  const hospSum = r.hospital.reduce((a, x) => a + x.counts.gastro, 0);
+  assert.equal(hospSum, r.hospitalTotal.gastro, 'hospital sources add up to the hospital series');
+
+  const g = (await call(P, gov, 'GET', '/api/sources', {}, { ward: 'PV' }, 'live-nashik')).body;
+  assert.equal(g.masked, true);
+  assert.equal(g.chemist.find(x => x.kind === 'chemist').bills, null, 'government sees small counts masked');
+
+  const bmc = (await route(P, 'POST', '/api/auth/login', {}, { username: 'bmc.health', password: 'Health@2026' })).body.token;
+  const sim = (await call(P, bmc, 'GET', '/api/sources', {}, { ward: 'M/E' }, 'sim-mumbai')).body;
+  assert.ok(sim.chemist.some(x => x.kind === 'simulated') && sim.hospital.some(x => x.kind === 'simulated'));
+});
+
+test('sources over a date range: totals add up, ranges are clipped to available data, empty ranges say so', async () => {
+  const P = mk();
+  const admin = (await route(P, 'POST', '/api/auth/login', {}, { username: 'admin', password: demo('admin').password })).body.token;
+  const q = query => call(P, admin, 'GET', '/api/sources', {}, { ward: 'PV', ...query }, 'live-nashik');
+  const m3 = (await q({ from: '2026-09-17', to: '2026-12-16' })).body;
+  assert.equal(m3.fromDate, '2026-09-19', 'clipped to the first day of data');
+  assert.equal(m3.clipped, true);
+  assert.equal(m3.days, 89);
+  assert.equal(m3.chemist.reduce((a, x) => a + x.bills, 0), m3.total.bills);
+  assert.equal(m3.hospital.reduce((a, x) => a + x.counts.gastro, 0), m3.hospitalTotal.gastro);
+  const week = (await q({ from: '2026-12-10', to: '2026-12-16' })).body;
+  assert.equal(week.days, 7);
+  assert.ok(week.total.bills < m3.total.bills);
+  const swapped = (await q({ from: '2026-12-16', to: '2026-12-10' })).body;
+  assert.equal(swapped.total.bills, week.total.bills, 'from/to in either order');
+  const none = (await q({ from: '2026-01-01', to: '2026-01-31' })).body;
+  assert.equal(none.empty, true);
+  assert.equal(none.chemist.length, 0);
+});

@@ -70,20 +70,24 @@ export function buildDataset({ chemistCsv = '', hospitalCsv = '', meta = {}, war
   });
 
   const hospital = {};
+  const hospitalSources = {}; // ward -> day -> [{ hospital, counts }], kept for tracing figures back to their source
   const hospitals = new Set();
   hospOk.forEach((r, i) => {
     const day = daysBetween(startDate, r.date);
     if (r.hospital) hospitals.add(r.hospital);
+    const src = { hospital: r.hospital || 'Hospital (unnamed in file)', counts: {} };
+    ((hospitalSources[r.ward] ||= {})[day] ||= []).push(src);
     const w = (hospital[r.ward] ||= {});
     for (const s of SYNDROME_IDS) {
       const v = toInt(r[s], `hospital_cases.csv row ${i + 2}`);
       (w[s] ||= {})[day] = ((w[s] || {})[day] || 0) + v;
+      src.counts[s] = v;
     }
   });
 
   return {
     startDate, lastDay: daysBetween(startDate, endDate),
-    days: [...dayMap.values()], hospital,
+    days: [...dayMap.values()], hospital, hospitalSources,
     meta: {
       ...meta, startDate, endDate,
       chemistRows: chemOk.length, hospitalRows: hospOk.length, hospitals: [...hospitals],

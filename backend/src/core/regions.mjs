@@ -21,7 +21,7 @@ export const ALL_WARDS = Object.values(CITIES).flatMap(c => c.wards.map(w => ({ 
 export const cityOfWard = id => (ALL_WARDS.find(w => w.id === id) || {}).city || null;
 
 // The partner hospital contributing case data in Nashik.
-export const PARTNER_HOSPITAL = { name: 'Partner hospital, Peth Road', area: 'Peth Road, Panchavati, Nashik', ward: 'PV', city: 'nashik' };
+export const PARTNER_HOSPITAL = { name: 'Partner hospital', area: 'Peth Road, Panchavati, Nashik', ward: 'PV', city: 'nashik' };
 
 // Simulated Nashik monsoon: a dengue cluster near the Godavari ghats in Panchavati,
 // a water-borne outbreak in Nashik Road, and a reporting jump in CIDCO that must not alarm.
@@ -85,6 +85,8 @@ export function liveRegion(city, dataset, now = () => Date.now()) {
     lastDataDay: dataset.lastDay,
     todayIndex: () => daysBetween(dataset.startDate, istDate(now())),
     baseDays: () => dataset.days,
+    baseDay: (w, day) => dataset.days.find(i => i.ward === w && i.day === day) || null,
+    hospitalSources: (w, day) => (dataset.hospitalSources[w] && dataset.hospitalSources[w][day]) || [],
     hospitalBase,
     outbreaks: [], volumeJumps: [], coverage: null
   };

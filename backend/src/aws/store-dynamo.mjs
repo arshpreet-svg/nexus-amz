@@ -131,6 +131,14 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
       const sk = `${b.at}#${Math.random().toString(36).slice(2, 8)}`;
       await client.send(new PutCommand({ TableName: T, Item: { pk: K('BILL'), sk, ...b, expiresAt: ttl(30) } }));
     },
+    async billsFor(ward, day) {
+      const items = await queryAll(K('BILL'), { FilterExpression: '#w = :w AND #d = :d', ExpressionAttributeNames: { '#w': 'ward', '#d': 'day' }, ExpressionAttributeValues: { ':pk': K('BILL'), ':w': ward, ':d': day } });
+      return items.map(({ pk, sk, expiresAt, ...rest }) => rest);
+    },
+    async billsBetween(ward, from, to) {
+      const items = await queryAll(K('BILL'), { FilterExpression: '#w = :w AND #d BETWEEN :a AND :b', ExpressionAttributeNames: { '#w': 'ward', '#d': 'day' }, ExpressionAttributeValues: { ':pk': K('BILL'), ':w': ward, ':a': from, ':b': to } });
+      return items.map(({ pk, sk, expiresAt, ...rest }) => rest);
+    },
     async recentBills(n) {
       const items = await queryAll(K('BILL'), { ScanIndexForward: false, Limit: n });
       return items.map(({ pk, sk, expiresAt, ...rest }) => rest);

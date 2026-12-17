@@ -320,6 +320,7 @@ let activeTab = 'explainBox';
 function renderTabs() {
   const bar = $('detailTabs');
   const btns = [...bar.querySelectorAll('[data-tab]')];
+  $('sourcesBox').hidden = !canDo('dashboard') || !S || S.slim;
   const avail = btns.filter(b => !$(b.dataset.tab).hidden).map(b => b.dataset.tab);
   bar.hidden = !avail.length;
   if (!avail.includes(activeTab)) activeTab = avail[0];
@@ -329,7 +330,86 @@ function renderTabs() {
     b.setAttribute('aria-selected', String(id === activeTab));
     $(id).classList.toggle('tab-off', id !== activeTab);
   }
+  if (activeTab === 'sourcesBox') loadSources();
 }
+
+/* ---------- Sources: trace a ward's figures back to who reported them ---------- */
+let srcKey = '';
+const isoOf = d => { const x = new Date(S.startDate + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
+const idxOf = iso => Math.round((Date.parse(iso + 'T00:00:00Z') - Date.parse(S.startDate + 'T00:00:00Z')) / 86400000);
+// The latest day with data counts as "today" (the replay day in simulations).
+function srcRange() {
+  const p = $('srcPreset').value, last = S.day;
+  if (p === 'today') return [last, last];
+  if (p === 'yesterday') return [last - 1, last - 1];
+  if (p === 'custom') {
+    const f = $('srcFrom').value, t = $('srcTo').value;
+    return [f ? idxOf(f) : last, t ? idxOf(t) : last];
+  }
+  return [last - Number(p) + 1, last];
+}
+function syncCustomInputs() {
+  const custom = $('srcPreset').value === 'custom';
+  $('srcCustom').hidden = !custom;
+  const min = isoOf(0), max = isoOf(S.day);
+  for (const id of ['srcFrom', 'srcTo']) { $(id).min = min; $(id).max = max; }
+  if (custom) {
+    if (!$('srcTo').value) $('srcTo').value = max;
+    if (!$('srcFrom').value) $('srcFrom').value = isoOf(Math.max(0, S.day - 6));
+  }
+}
+const fmtRange = (a, b) => (a === b ? fmtIso(a) : `${fmtIso(a)} – ${new Date(b + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`);
+
+async function loadSources(force = false) {
+  if (!S || S.slim || !canDo('dashboard')) return;
+  syncCustomInputs();
+  const [a, b] = srcRange();
+  const key = `${S.workspace.id}|${sel.ward}|${a}|${b}|${S.day}|${S.stats.billsAnalysed}|${JSON.stringify(S.hospitalReported || {}).length}`;
+  if (!force && key === srcKey) return;
+  srcKey = key;
+  const box = $('srcBody');
+  box.replaceChildren(el('span', { class: 'sk sk-line', style: 'width:45%;height:14px;margin:6px 0 12px' }), ...[0, 1, 2, 3].map(() => el('span', { class: 'sk sk-line', style: 'width:100%;height:30px;margin:6px 0' })));
+  try {
+    const r = await api('GET', '/api/sources', { query: { ward: sel.ward, from: isoOf(Math.min(a, b)), to: isoOf(Math.max(a, b)) } });
+    if (srcKey !== key) return;
+    const groups = S.syndromes;
+    const v = x => (x === null ? '<5' : x);
+    const KIND = { dataset: 'Imported', simulated: 'Simulated', chemist: 'Chemist', hospital: 'Hospital', correction: 'Correction' };
+    const header = el('div', { class: 'src-sub' },
+      el('span', {}, el('b', { text: `${r.ward} ${r.wardName}` }), r.from === null ? '' : ` · ${fmtRange(r.fromDate, r.toDate)}`),
+      r.from === null ? null : el('span', { class: 'src-chip', text: `${r.days} day${r.days === 1 ? '' : 's'} · ${r.daysWithData} with chemist data` }));
+    const notes = [];
+    if (r.clipped && r.from !== null) notes.push(el('p', { class: 'src-note' }, ico('info'), `Records in this workspace run from ${fmtIso(r.firstDate)} to ${fmtIso(r.lastDate)}, so the range was trimmed to fit.`));
+    if (r.empty) {
+      box.replaceChildren(header, ...notes, el('div', { class: 'src-empty' }, ico('search'),
+        el('b', { text: r.from === null ? 'No records for these dates' : 'Nothing reported in this range' }),
+        el('span', { text: r.from === null ? `This workspace has records from ${fmtIso(r.firstDate)} to ${fmtIso(r.lastDate)}.` : 'No chemist bills or hospital cases were recorded for this ward on these days.' }),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => { $('srcPreset').value = '30'; loadSources(true); } }, 'Show the last 30 days')));
+      return;
+    }
+    const sub = x => [x.by ? `@${x.by}` : null, x.activeDays && r.days > 1 ? `reported on ${x.activeDays} day${x.activeDays === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+    const tbl = (title, rows, totalRow, withBills, emptyText) => el('div', { class: 'src-block' },
+      el('h4', { text: title }),
+      el('div', { class: 'table-wrap flat' }, el('table', { class: 'table src-table' },
+        el('thead', {}, el('tr', {}, el('th', { text: 'Source' }), withBills ? el('th', { class: 'num', text: 'Bills' }) : null, groups.map(g => el('th', { class: 'num' + (g.id === sel.syndrome ? ' hl' : ''), text: g.short })))),
+        el('tbody', {},
+          rows.length ? rows.map(x => el('tr', {},
+            el('td', {}, el('span', { class: `src-kind ${x.kind}`, text: KIND[x.kind] || x.kind }), el('b', { text: x.label }), sub(x) ? el('small', { class: 'cell-sub', text: sub(x) }) : null),
+            withBills ? el('td', { class: 'num', text: v(x.bills) }) : null,
+            groups.map(g => el('td', { class: 'num' + (g.id === sel.syndrome ? ' hl' : ''), text: v(x.counts[g.id]) }))))
+            : [el('tr', { class: 'empty-row' }, el('td', { colspan: groups.length + (withBills ? 2 : 1) }, el('div', { class: 'src-none' }, ico('info'), emptyText)))],
+          rows.length ? el('tr', { class: 'src-total' }, el('td', {}, el('b', { text: 'Total used by the detector' })), withBills ? el('td', { class: 'num', text: v(totalRow.bills) }) : null,
+            groups.map(g => el('td', { class: 'num' + (g.id === sel.syndrome ? ' hl' : ''), text: v(totalRow.counts[g.id]) }))) : null))));
+    box.replaceChildren(header, ...notes,
+      tbl('Chemist bills', r.chemist, r.total, true, 'No chemist bills in this range.'),
+      r.held ? el('p', { class: 'src-note' }, ico('clock'), `${r.held} bill${r.held === 1 ? ' was' : 's were'} held for verification and not counted.`) : null,
+      tbl('Hospital cases', r.hospital, { counts: r.hospitalTotal }, false, 'No hospital reports for this ward in this range.'),
+      r.masked ? el('p', { class: 'src-note' }, ico('shield'), 'Counts from 1 to 4 show as <5 to protect privacy. The super admin can see exact figures.') : null);
+  } catch (err) { box.replaceChildren(el('p', { class: 'err' }, ico('warn'), err.message)); }
+}
+$('srcPreset').addEventListener('change', () => loadSources());
+$('srcFrom').addEventListener('change', () => loadSources());
+$('srcTo').addEventListener('change', () => loadSources());
 $('detailTabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;
@@ -466,6 +546,16 @@ chartEl.addEventListener('pointermove', e => {
   if (!S) return;
   const ev = S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome && x.active) || S.events.find(x => x.ward === sel.ward && x.syndrome === sel.syndrome);
   drawChart(ev, e.clientX - chartEl.getBoundingClientRect().left);
+});
+chartEl.addEventListener('click', e => {
+  if (!S || S.slim || !chartGeom || !canDo('dashboard')) return;
+  const g = chartGeom;
+  const d = Math.max(0, Math.min(g.n - 1, Math.round((e.clientX - chartEl.getBoundingClientRect().left - g.m.l) / g.pw * g.span)));
+  $('srcPreset').value = 'custom';
+  $('srcFrom').value = isoOf(d); $('srcTo').value = isoOf(d);
+  activeTab = 'sourcesBox';
+  renderTabs();
+  $('sourcesBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 });
 chartEl.addEventListener('pointerleave', () => { $('tip').hidden = true; if (S) renderDetailChartOnly(); });
 function renderFeedback(ev) {

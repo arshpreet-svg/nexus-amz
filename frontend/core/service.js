@@ -584,6 +584,95 @@ export function createService({ store, ocr = null, ai = null, notify = null, not
     return { ok: true };
   }
 
+  // ---- Where a ward's figures for one day come from: imported or simulated baseline, each reporting
+  // chemist, admin corrections, and each hospital. Lets officials trace any count back to its source.
+  async function sources(ward, fromParam, toParam) {
+    if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
+    const meta = await getMeta();
+    const end = live ? Math.max(meta.currentDay, R0.todayIndex()) : meta.currentDay;
+    let to = Number.isInteger(toParam) ? toParam : meta.currentDay;
+    let from = Number.isInteger(fromParam) ? fromParam : to;
+    if (from > to) [from, to] = [to, from];
+    const askedFrom = from, askedTo = to;
+    from = Math.max(0, from); to = Math.min(end, to);
+    if (from > to) {
+      return { ward, wardName: wardById(ward).name, from: null, to: null, fromDate: dayToDate(Math.max(0, askedFrom)), toDate: dayToDate(Math.max(0, askedTo)),
+        firstDate: dayToDate(0), lastDate: dayToDate(end), days: 0, daysWithData: 0, live, clipped: true, empty: true,
+        total: { bills: 0, counts: Object.fromEntries(SYNDROME_IDS.map(s => [s, 0])) }, chemist: [], held: 0, hospital: [], hospitalTotal: Object.fromEntries(SYNDROME_IDS.map(s => [s, 0])) };
+    }
+    const zero = () => Object.fromEntries(SYNDROME_IDS.map(s => [s, 0]));
+    const add = (into, c) => { for (const s of SYNDROME_IDS) into[s] += (c && c[s]) || 0; };
+    const inRange = d => d >= from && d <= to;
+
+    const total = { bills: 0, counts: zero() };
+    const dataDays = new Set();
+    for (const it of await allDays()) if (it.ward === ward && inRange(it.day) && (it.total || 0) > 0) { total.bills += it.total || 0; add(total.counts, it.c); dataDays.add(it.day); }
+
+    const bills = store.billsBetween ? await store.billsBetween(ward, from, to) : [];
+    const byChemist = new Map();
+    let held = 0;
+    for (const b of bills) {
+      if (b.held) { held++; continue; }
+      const k = b.by || 'unknown';
+      const row = byChemist.get(k) || { bills: 0, counts: zero(), days: new Set() };
+      row.bills++; row.days.add(b.day);
+      for (const s of b.syndromes || []) row.counts[s] = (row.counts[s] || 0) + 1;
+      byChemist.set(k, row);
+    }
+    const nameOf = async u => { const x = store.getUser ? await store.getUser(u) : null; return x ? x.name : u; };
+    const chemistRows = [];
+    for (const [by, row] of byChemist) chemistRows.push({ kind: 'chemist', label: await nameOf(by), by, bills: row.bills, counts: row.counts, activeDays: row.days.size });
+
+    let baseRow = null;
+    if (live) {
+      baseRow = { kind: 'dataset', label: 'Imported chemist data (chemist_daily.csv)', bills: 0, counts: zero(), activeDays: 0 };
+      for (let d = from; d <= to; d++) { const b = R0.baseDay(ward, d); if (b) { baseRow.bills += b.total; add(baseRow.counts, b.c); baseRow.activeDays++; } }
+    }
+    const known = { bills: (baseRow ? baseRow.bills : 0) + chemistRows.reduce((a, r) => a + r.bills, 0), counts: zero() };
+    if (baseRow) add(known.counts, baseRow.counts);
+    for (const r of chemistRows) add(known.counts, r.counts);
+    const rest = { bills: total.bills - known.bills, counts: Object.fromEntries(SYNDROME_IDS.map(s => [s, total.counts[s] - known.counts[s]])) };
+    const restAny = rest.bills !== 0 || SYNDROME_IDS.some(s => rest.counts[s] !== 0);
+    const chemist = [
+      ...(baseRow && baseRow.bills ? [baseRow] : []),
+      ...(!live && restAny ? [{ kind: 'simulated', label: 'Simulated season baseline', ...rest }] : []),
+      ...chemistRows,
+      ...(live && restAny ? [{ kind: 'correction', label: 'Admin corrections', ...rest }] : [])
+    ];
+
+    const rep = await reportedHospital(meta.runId);
+    const fn = hospitalFnFor(rep);
+    const hospTotal = zero();
+    for (let d = from; d <= to; d++) for (const s of SYNDROME_IDS) hospTotal[s] += fn(ward, s, d);
+    const hospital = [];
+    if (live) {
+      const byName = new Map();
+      for (let d = from; d <= to; d++) for (const h of R0.hospitalSources(ward, d)) {
+        const row = byName.get(h.hospital) || { counts: zero(), activeDays: 0 };
+        add(row.counts, h.counts); row.activeDays++;
+        byName.set(h.hospital, row);
+      }
+      for (const [name, row] of byName) hospital.push({ kind: 'dataset', label: `${name} (imported file)`, counts: row.counts, activeDays: row.activeDays });
+    } else {
+      const sim = zero();
+      for (let d = from; d <= to; d++) for (const s of SYNDROME_IDS) sim[s] += R0.hospitalBase(ward, s, d);
+      if (SYNDROME_IDS.some(s => sim[s] > 0)) hospital.push({ kind: 'simulated', label: 'Simulated hospital series', counts: sim });
+    }
+    const hrows = store.getHospital ? (await store.getHospital(meta.runId)).filter(r => r.ward === ward && inRange(r.day)) : [];
+    const byHosp = new Map();
+    for (const r of hrows) { const row = byHosp.get(r.by) || { counts: zero(), days: new Set() }; row.counts[r.syndrome] += r.cases; row.days.add(r.day); byHosp.set(r.by, row); }
+    for (const [by, row] of byHosp) hospital.push({ kind: 'hospital', label: `${await nameOf(by)} (via the app)`, by, counts: row.counts, activeDays: row.days.size });
+
+    const days = to - from + 1;
+    const hospAny = SYNDROME_IDS.some(s => hospTotal[s] > 0);
+    return {
+      ward, wardName: wardById(ward).name, from, to, fromDate: dayToDate(from), toDate: dayToDate(to),
+      firstDate: dayToDate(0), lastDate: dayToDate(end), days, daysWithData: dataDays.size, live,
+      clipped: askedFrom < from || askedTo > to, empty: total.bills === 0 && !hospAny && !held,
+      total, chemist, held, hospital, hospitalTotal: hospTotal
+    };
+  }
+
   // ---- Super admin corrections to recorded data. The router insists on an explicit confirmation and a reason. ----
   async function dayRecords(ward, days = 14) {
     if (!wardById(ward)) throw new HttpError(400, 'Choose a valid ward');
@@ -714,5 +803,5 @@ export function createService({ store, ocr = null, ai = null, notify = null, not
     return store.listAudit ? store.listAudit(n) : [];
   }
 
-  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, exportEvents, getAdvisory, approveAdvisory, sendAdvisory, stockOptIn, setStockOptIn, stockPreview, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, addCounts, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
+  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, exportEvents, getAdvisory, approveAdvisory, sendAdvisory, stockOptIn, setStockOptIn, stockPreview, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, sources, addCounts, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }

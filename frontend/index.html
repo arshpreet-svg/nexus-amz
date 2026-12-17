@@ -311,6 +311,7 @@
               <button type="button" role="tab" data-tab="advisoryBox"><svg><use href="#i-shield"/></svg>Advisory</button>
               <button type="button" role="tab" data-tab="residentBox"><svg><use href="#i-bell"/></svg>Residents</button>
               <button type="button" role="tab" data-tab="impactBox"><svg><use href="#i-trend"/></svg>Impact</button>
+              <button type="button" role="tab" data-tab="sourcesBox"><svg><use href="#i-list"/></svg>Sources</button>
             </div>
             <div class="panel explain" id="explainBox" hidden></div>
             <div class="panel resident" id="residentBox" hidden></div>
@@ -319,6 +320,28 @@
               <div id="advisory"></div>
             </div>
             <div class="panel impact" id="impactBox" hidden></div>
+            <div class="panel sources" id="sourcesBox" hidden>
+              <div class="sources-head">
+                <div><h3>Where these numbers come from</h3><p class="note" style="margin:2px 0 0">Every figure for this ward, traced to the chemist or hospital that reported it. Click a day on the chart to see just that day.</p></div>
+                <div class="src-range">
+                  <select id="srcPreset" aria-label="Date range">
+                    <option value="today">Today</option>
+                    <option value="yesterday">Yesterday</option>
+                    <option value="7">Last 7 days</option>
+                    <option value="30">Last 30 days</option>
+                    <option value="90">Last 3 months</option>
+                    <option value="180">Last 6 months</option>
+                    <option value="custom">Custom range…</option>
+                  </select>
+                  <span class="src-custom" id="srcCustom" hidden>
+                    <input type="date" id="srcFrom" aria-label="From">
+                    <span class="muted">to</span>
+                    <input type="date" id="srcTo" aria-label="To">
+                  </span>
+                </div>
+              </div>
+              <div id="srcBody"></div>
+            </div>
           </section>
         </div>
       </div>

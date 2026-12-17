@@ -148,6 +148,25 @@ export async function route(target, method, path, query = {}, body = {}, ctx = {
       await svc.audit(user, 'events.export', `${svc.workspace.cityLabel}: ${r.count} signals as of ${r.date}`);
       return ok(r);
     }
+    // Source breakdown for one ward and day: super admin sees exact figures; government sees the same
+    // breakdown with counts of 1 to 4 masked, as on the rest of the dashboard.
+    if (method === 'GET' && p === '/api/sources') {
+      need('dashboard');
+      // Range by ISO dates (from, to) or a single day index (day).
+      const toIdx = iso => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? Math.round((Date.parse(iso + 'T00:00:00Z') - Date.parse(svc.region.startDate + 'T00:00:00Z')) / 86400000) : undefined);
+      const single = num(query.day);
+      const r = await svc.sources(String(query.ward || ''), query.from ? toIdx(query.from) : single, query.to ? toIdx(query.to) : single);
+      if (user.role === 'admin') return ok(r);
+      const k = 5; // same threshold as privacy.MIN_CELL
+      const mask = v => (v > 0 && v < k ? null : v);
+      const maskCounts = c => Object.fromEntries(Object.entries(c).map(([s, v]) => [s, mask(v)]));
+      return ok({ ...r, masked: true,
+        total: { bills: mask(r.total.bills), counts: maskCounts(r.total.counts) },
+        chemist: r.chemist.map(x => ({ ...x, bills: mask(x.bills), counts: maskCounts(x.counts) })),
+        hospital: r.hospital.map(x => ({ ...x, counts: maskCounts(x.counts) })),
+        hospitalTotal: maskCounts(r.hospitalTotal) });
+    }
+
     if (method === 'GET' && p === '/api/advice') { need('dashboard'); return ok(await svc.advice(query.ward, query.syndrome, num(query.day))); }
     if (method === 'GET' && p === '/api/scenario') { need('dashboard'); return ok(svc.scenario()); }
 
