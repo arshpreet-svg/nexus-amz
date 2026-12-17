@@ -117,6 +117,16 @@ export function generateSeason(opts = {}) {
       let total = count(volume, nz.nbTheta, rnd, noise);
       const c = {};
       for (const s of SYNDROME_IDS) c[s] = count(total * BASE_SHARE[s] * season(s, day) * lognormal(nz.synSigma, noise), nz.nbTheta, rnd, noise);
+      for (const so of opts.stockouts || []) {
+        if (so.ward !== w.id) continue;
+        const s = so.syndrome;
+        if (day >= so.fromDay && day < so.fromDay + so.days) { const keep = Math.floor(c[s] * 0.05); total -= c[s] - keep; c[s] = keep; }
+        else if (day >= so.fromDay + so.days && day < so.fromDay + so.days + 3) { const up = Math.round(c[s] * (so.catchUp ?? 1)); c[s] += up; total += up; }
+      }
+      if (opts.monthStart) {
+        const dom = Number(dayToDate(day).slice(8, 10));
+        if (dom <= 5) for (const s of opts.monthStart.syndromes) { const up = Math.round(c[s] * (opts.monthStart.factor - 1)); c[s] += up; total += up; }
+      }
       for (const o of (opts.outbreaks === false ? [] : outbreaks)) {
         if (o.ward !== w.id) continue;
         const k = intensity(o, day);

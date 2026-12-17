@@ -168,3 +168,42 @@ test('the bill-reading scorer counts recall, precision and group accuracy and li
   const empty = scoreOcr([], []);
   assert.equal(empty.recall.value, null);
 });
+
+import { stockoutDip, monthStartHit, seriesFrom, MONTH_START_GROUPS } from '../src/core/confounders.mjs';
+
+test('stockout flag needs two or more near-zero days with normal total bills', () => {
+  const xs = Array(40).fill(6), ts = Array(40).fill(100);
+  xs[28] = 0; xs[29] = 1;
+  const series = { xs, ts };
+  assert.deepEqual(stockoutDip(series, 33), { days: 2, endDay: 29 });
+  const one = { xs: xs.slice(), ts }; one[ 'xs' ][29] = 6;
+  assert.equal(stockoutDip(one, 33), null);
+  const quiet = { xs, ts: ts.map((t, d) => (d === 28 || d === 29 ? 20 : t)) };
+  assert.equal(stockoutDip(quiet, 33), null);
+  const small = { xs: Array(40).fill(1).map((v, d) => (d === 28 || d === 29 ? 0 : v)), ts };
+  assert.equal(stockoutDip(small, 33), null);
+  assert.equal(stockoutDip(null, 33), null);
+  assert.equal(stockoutDip({ xs: Array(12).fill(6), ts: Array(12).fill(100) }, 11), null);
+});
+
+test('month-start flag covers only the chosen groups and the first five days', () => {
+  const dateOf = d => new Date(Date.UTC(2026, 6, 1 + d)).toISOString().slice(0, 10);
+  assert.ok(monthStartHit({ syndrome: 'respiratory', onset: 1 }, dateOf));
+  assert.ok(monthStartHit({ syndrome: 'fever', onset: 6 }, dateOf));
+  assert.equal(monthStartHit({ syndrome: 'respiratory', onset: 12 }, dateOf), null);
+  assert.equal(monthStartHit({ syndrome: 'gastro', onset: 1 }, dateOf), null);
+  assert.deepEqual(MONTH_START_GROUPS, ['respiratory', 'fever']);
+});
+
+test('flagsFor adds stockout and month-start flags and never removes an alert', () => {
+  const items = [];
+  for (let d = 0; d < 40; d++) items.push({ ward: 'K/E', day: d, total: 100, c: { gastro: d === 28 || d === 29 ? 0 : 6, respiratory: 6 } });
+  const dateOf = d => new Date(Date.UTC(2026, 6, 1 + d)).toISOString().slice(0, 10);
+  const series = seriesFrom(items);
+  const gastro = flagsFor({ ward: 'K/E', syndrome: 'gastro', onset: 33 }, { dateOf, series });
+  assert.deepEqual(gastro.map(f => f.id), ['stockout']);
+  const resp = flagsFor({ ward: 'K/E', syndrome: 'respiratory', onset: 2 }, { dateOf, series });
+  assert.deepEqual(resp.map(f => f.id), ['month_start']);
+  assert.match(gastro[0].text, /ran out of stock/);
+  assert.match(resp[0].text, /has not been checked for Mumbai/);
+});

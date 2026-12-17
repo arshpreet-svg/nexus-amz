@@ -5,7 +5,7 @@ Status words: **done** means built and tested in this repository. **partly** mea
 | Item | Status | What is missing |
 | --- | --- | --- |
 | Alert explanation card | done, seen in a browser on the local demo | not seen on the deployed site |
-| Confounder flags (festival, chemist coverage, unmatched lines, broad rise) | partly | stockouts, price changes, month-start refills, lagged official counts; festival dates not checked against the official notice; the broad-rise flag did not separate real from false outbreaks in simulation |
+| Confounder flags (festival, chemist coverage, unmatched lines, broad rise, stockout, month start) | partly | price changes and lagged official counts are not built; the stockout and month-start flags were tested only on effects the simulator plants (`docs/stockout-eval.md`) and the month-start pattern is an assumption; festival dates not checked against the official notice; the broad-rise flag did not separate real from false outbreaks in simulation |
 | Signal export (CSV) and IHIP mapping | partly | Form S and current IHIP formats not read; emails to BMC and NCDC are unsent drafts |
 | Daily counts upload | partly | needs a real chemist to try it; prescription counts not accepted |
 | Bill-reading accuracy | partly | on real bills: not measured (needs real bills; scorer and protocol exist). On simulated bills: the dictionary step with exact matching finds 91% of medicines at light character errors, 77% at moderate and 60% at heavy; with the fuzzy matching added on 17 Dec it finds 98%, 94% and 86%, with precision above 99% in both (`docs/ocr-sim-eval.md`). Real brand lookalikes are guarded only by a short list and a 40-line check, not measured on real bills Textract and the Bedrock fallback are not measured |

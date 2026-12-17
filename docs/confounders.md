@@ -20,3 +20,11 @@ Drug sales rise with promotions, stockouts, price changes, festivals and brand m
 `node scripts/confounder-eval.mjs` runs 45 fresh simulated seasons (seeds 401 to 445) in four noise scenarios and reports how often each flag appears on alerts that match an outbreak and on alerts that do not. Result and caveats: `docs/confounder-eval.md`. The honest summary: the chemist-change flag only separates cleanly because the simulator has one built-in reporting jump; the several-groups flag does not discriminate under heavy noise; the festival flag never fires inside the simulated June to August window.
 
 Use flags as prompts to check, not as verdicts.
+
+
+## Stockout and month-start flags (added 17 Dec)
+
+- **Possible stockout:** the count for a symptom group in a ward is at or below 20% of its normal level for two or more days in the ten days before the alert, while the ward's total bills stay at 60% or more of normal. It needs a normal level of at least 3 a day and at least 10 days of history. The text warns that a rise after restocking can be catching up.
+- **Start of the month:** the alert began in days 1 to 5 of a month, for respiratory or fever bills only. This is an assumption that refill buying lifts these bills. It has not been checked for Mumbai.
+
+Both flags only add a "Check first" line. They never hide or lower an alert. Results on simulated seasons are in `docs/stockout-eval.md`.

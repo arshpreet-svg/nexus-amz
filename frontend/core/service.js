@@ -5,7 +5,7 @@ import { suppressSmall, MIN_CELL, publicTotals, publicWards, publicScore, TOTAL_
 import { wardMultipliers } from './feedback.js';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.js';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById, DICT_VERSION } from './medicines.js';
-import { flagsFor, unknownSpike } from './confounders.js';
+import { flagsFor, unknownSpike, seriesFrom } from './confounders.js';
 import { buildExport } from './export.js';
 import { draftAdvisory, checkAdvisoryTexts, LANGS, MAX_LEN } from './advisories.js';
 import { stockMessage, parseContact } from './stock.js';
@@ -143,7 +143,8 @@ export function createService({ store, ocr = null, ai = null, notify = null, not
     }
     R.quality = quality;
     const coverage = await coverageFn(items);
-    for (const e of R.events) e.flags = flagsFor(e, { dateOf: dayToDate, coverage, quality });
+    const series = seriesFrom(items);
+    for (const e of R.events) e.flags = flagsFor(e, { dateOf: dayToDate, coverage, quality, series });
     return R;
   }
 
