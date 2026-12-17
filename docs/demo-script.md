@@ -3,11 +3,11 @@
 | Part | Speaker | Time | Words |
 |---|---|---|---|
 | 1. Introduction | Arshpreet | 0:00 to 0:38 | 90 |
-| 2. Why this project and what is unique | Adit | 0:38 to 1:12 | 93 |
-| 3. Live demo | Tejas | 1:12 to 2:05 | 115 |
-| 4. COVID, results and close | Payal | 2:05 to 3:00 | 116 |
+| 2. Why this project and what is unique | Adit | 0:38 to 1:20 | 111 |
+| 3. Live demo | Tejas | 1:20 to 2:10 | 115 |
+| 4. COVID, results and close | Payal | 2:10 to 3:00 | 116 |
 
-About 415 spoken words, which is 2 minutes 45 seconds at 150 words a minute. Read it aloud once with a timer.
+About 432 spoken words, which is 2 minutes 53 seconds at 150 words a minute, so there is almost no spare time. Read it aloud once with a timer.
 
 **Setup before you start (Tejas):** signed in as **admin**, in the **Simulation · Mumbai** workspace, season on Restart, on the Overview page. The admin can open the chemist, officer and hospital pages, so Tejas never logs out. Square brackets are clicks, not spoken.
 
@@ -35,11 +35,9 @@ So we made Aushadh Radar. Adit will tell you why.
 
 ## 2. Why we chose this, and what is unique: Adit
 
-Anyone can predict an outbreak from the weather. We don't predict. We detect, from a signal India already produces and nobody reads: chemist sales.
+Why this problem? The brief asked for an everyday problem, and this one returns every monsoon. The official system counts hospital and lab cases, so it is always days behind. The data we need already exists in every ward, and we could test the idea properly.
 
-The official system counts hospital and lab cases, and those arrive days later. Pharmacy-sales surveillance is used abroad. We found no open Indian system, so we adapted it: bill photos read by Textract and Bedrock, and mapped to wards.
-
-No new devices. The alerts come from statistics an officer can explain, and AI is used only to read messy bills and Indian brand names.
+Anyone can predict an outbreak from the weather. We don't predict, we detect: from chemist sales that nobody reads. This is used abroad, and we found no open Indian system, so we adapted it with bill photos, Textract, Bedrock and ward mapping. Alerts come from statistics an officer can explain. AI helps read messy bills; it doesn't decide the alert.
 
 Tejas will show it live.
 
