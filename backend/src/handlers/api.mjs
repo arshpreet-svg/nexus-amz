@@ -5,7 +5,7 @@ import { route } from '../core/router.mjs';
 import { createDynamoStore } from '../aws/store-dynamo.mjs';
 import { createTextractOcr } from '../aws/ocr-textract.mjs';
 import { createBedrockAi } from '../aws/ai-bedrock.mjs';
-import { createSnsNotify } from '../aws/notify-sns.mjs';
+import { createSnsNotify, createResidentNotify, createChemistNotify } from '../aws/notify-sns.mjs';
 
 let platform;
 export function getPlatform() {
@@ -13,10 +13,12 @@ export function getPlatform() {
     const ocr = createTextractOcr();
     const ai = process.env.AI_ENABLED === 'false' ? null : createBedrockAi();
     const notify = process.env.TOPIC_ARN ? createSnsNotify(process.env.TOPIC_ARN) : null;
+    const notifyResidents = process.env.RESIDENT_DELIVERY === 'on' && process.env.RESIDENT_TOPIC_PREFIX ? createResidentNotify(process.env.RESIDENT_TOPIC_PREFIX) : null;
+    const chemistNotify = process.env.STOCK_REMINDERS === 'on' && process.env.CHEMIST_TOPIC_PREFIX ? createChemistNotify(process.env.CHEMIST_TOPIC_PREFIX) : null;
     platform = createPlatform({
       storeFor: ns => createDynamoStore(process.env.TABLE_NAME, undefined, { ns }),
       datasets: loadDatasets(),
-      ocr, ai, notify, mode: 'aws',
+      ocr, ai, notify, notifyResidents, chemistNotify, helpline: process.env.HELPLINE || null, mode: 'aws',
       authSecret: process.env.AUTH_SECRET || null
     });
   }

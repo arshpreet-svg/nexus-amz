@@ -322,9 +322,11 @@
             <div class="tabs" id="detailTabs" role="tablist" hidden>
               <button type="button" role="tab" data-tab="explainBox"><svg><use href="#i-info"/></svg>Why it fired</button>
               <button type="button" role="tab" data-tab="advisoryBox"><svg><use href="#i-shield"/></svg>Advisory</button>
+              <button type="button" role="tab" data-tab="residentBox"><svg><use href="#i-bell"/></svg>Residents</button>
               <button type="button" role="tab" data-tab="impactBox"><svg><use href="#i-trend"/></svg>Impact</button>
             </div>
             <div class="panel explain" id="explainBox" hidden></div>
+            <div class="panel resident" id="residentBox" hidden></div>
             <div class="panel advisory" id="advisoryBox" hidden>
               <div class="advisory-head"><h3>Advisory for the ward team</h3><span class="badge" id="advSource"></span></div>
               <div id="advisory"></div>
@@ -391,6 +393,29 @@
             <div class="sk-row"><span class="sk-col"><span class="sk sk-line" style="width:70%"></span></span><span class="sk" style="width:56px;height:20px"></span></div>
             <div class="sk-row"><span class="sk-col"><span class="sk sk-line" style="width:60%"></span></span><span class="sk" style="width:56px;height:20px"></span></div>
             <div class="sk-row"><span class="sk-col"><span class="sk sk-line" style="width:65%"></span></span><span class="sk" style="width:56px;height:20px"></span></div>
+          </div>
+        </div>
+        <div class="card" id="countsCard">
+          <div class="card-head">
+            <div><h2>Send daily counts instead</h2><p class="card-sub">For chemists whose billing software can export a file. No bill text, no names.</p></div>
+          </div>
+          <div class="form">
+            <p class="note">One row per ward per day: date, ward, total_bills, then a count for each symptom group (gastro, dengue, lepto, malaria, fever, respiratory). A ward and day can be sent once.</p>
+            <input type="file" id="countsFile" accept=".csv,text/csv" aria-label="Counts file">
+            <textarea id="countsText" rows="4" placeholder="date,ward,total_bills,gastro,fever&#10;2026-07-21,M/E,118,9,14"></textarea>
+            <div class="form-foot"><button class="btn" type="button" id="countsSend">Send counts</button></div>
+            <div id="countsResult" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="card" id="stockCard" hidden>
+          <div class="card-head">
+            <div><h2>Stock reminders (optional)</h2><p class="card-sub">When demand for common medicines rises in your area, get a short note to check stock. No counts, no prices.</p></div>
+          </div>
+          <div class="form">
+            <label for="stockContact">Email or 10-digit mobile number</label>
+            <input type="text" id="stockContact" autocomplete="off" placeholder="shop@example.com">
+            <div class="form-foot"><button class="btn" type="button" id="stockOn">Turn on reminders</button><button class="btn ghost" type="button" id="stockOff" hidden>Turn off</button></div>
+            <p class="note" id="stockNote"></p>
           </div>
         </div>
       </div>

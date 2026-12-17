@@ -7,6 +7,8 @@ import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRE
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById, DICT_VERSION } from './medicines.js';
 import { flagsFor, unknownSpike } from './confounders.js';
 import { buildExport } from './export.js';
+import { draftAdvisory, checkAdvisoryTexts, LANGS, MAX_LEN } from './advisories.js';
+import { stockMessage, parseContact } from './stock.js';
 import { templateAdvice } from './advice.js';
 import { buildExplain } from './explain.js';
 import { createAuth, publicUser, validateNewUser, passwordProblem, hashPassword, ROLES } from './auth.js';
@@ -37,7 +39,7 @@ export class HttpError extends Error {
 
 const MAX_LINES = 60, MAX_LINE_LEN = 120;
 
-export function createService({ store, ocr = null, ai = null, notify = null, log = console, mode = 'aws', authSecret = null, region = simRegion('mumbai'), workspace = null }) {
+export function createService({ store, ocr = null, ai = null, notify = null, notifyResidents = null, chemistNotify = null, helpline = null, log = console, mode = 'aws', authSecret = null, region = simRegion('mumbai'), workspace = null }) {
   const auth = createAuth({ store, secret: authSecret });
   const R0 = region;
   const live = R0.kind === 'live';
@@ -226,11 +228,60 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
         if (notify) {
           try { await notify(subject, message); } catch (err) { log.error('notify failed', err); }
         }
+        await sendStockReminder(e, meta.runId, day);
         sent.push({ ward: e.ward, syndrome: e.syndrome, onset: e.onset, stage, subject });
         await audit(null, 'alert.sent', `${subject} (${dayToDate(day)})`);
       }
     }
     return sent;
+  }
+
+  async function sendStockReminder(e, runId, day) {
+    if (!chemistNotify || !store.listStockOptIns) return null;
+    const opted = await store.listStockOptIns(e.ward);
+    if (!opted.length) return null;
+    const text = stockMessage(wardById(e.ward).name, e.syndrome);
+    if (!text) return null;
+    const claimed = store.claimFlag ? await store.claimFlag(`${runId}|stock|${e.ward}|${e.syndrome}|${e.onset}`, 90) : true;
+    if (!claimed) return null;
+    try {
+      await chemistNotify.publish(e.ward, `Stock reminder, ${R0.cityLabel} ${R0.unit} ${e.ward}`, text);
+      await audit(null, 'stock.reminder', `${R0.cityLabel} ${e.ward} ${syndromeById(e.syndrome).short}: reminder sent to the ward's opted-in chemists (${dayToDate(day)})`);
+      return text;
+    } catch (err) { log.error('stock reminder failed', err); return null; }
+  }
+
+  async function stockOptIn(user) {
+    if (!store.getStockOptIn) return { optedIn: false, available: false };
+    const o = await store.getStockOptIn(user.username);
+    return { optedIn: !!o, kind: o ? o.kind : null, ward: user.ward || null, available: !!chemistNotify };
+  }
+
+  async function setStockOptIn({ optIn, contact }, user) {
+    if (user.role !== 'chemist') throw new HttpError(403, 'Only a chemist account can opt in to stock reminders.');
+    if (!store.putStockOptIn) throw new HttpError(501, 'Stock reminders are not available on this store');
+    if (!wardById(user.ward)) throw new HttpError(403, `Your account is registered in ward ${user.ward}, which is not part of this workspace.`);
+    if (optIn === false) {
+      await store.deleteStockOptIn(user.username);
+      await audit(user, 'stock.optout', `${R0.cityLabel} ${user.ward}: opted out of stock reminders`);
+      return stockOptIn(user);
+    }
+    const c = parseContact(contact);
+    if (!c) throw new HttpError(400, 'Enter an email address or a 10-digit mobile number.');
+    if (chemistNotify) {
+      try { await chemistNotify.subscribe(user.ward, c.kind, c.value); }
+      catch (err) { log.error('stock subscribe failed', err); throw new HttpError(502, 'Could not set up reminders right now. Try again later.'); }
+    }
+    await store.putStockOptIn({ username: user.username, ward: user.ward, kind: c.kind, contact: c.value, at: new Date().toISOString() });
+    await audit(user, 'stock.optin', `${R0.cityLabel} ${user.ward}: opted in to stock reminders by ${c.kind}`);
+    return stockOptIn(user);
+  }
+
+  async function stockPreview(ward, syndrome) {
+    if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
+    const text = stockMessage(wardById(ward).name, syndrome);
+    const optedIn = store.listStockOptIns ? (await store.listStockOptIns(ward)).length : 0;
+    return { ward, syndrome, text, optedIn, deliveryConfigured: !!chemistNotify };
   }
 
   async function label({ ward, syndrome, onset, verdict }) {
@@ -587,6 +638,71 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { ok: true };
   }
 
+  async function advisoryContext(ward, syndrome, onset) {
+    if (!wardById(ward) || !syndromeById(syndrome)) throw new HttpError(400, 'Unknown ward or symptom group');
+    if (!Number.isInteger(onset)) throw new HttpError(400, 'onset must be a whole number');
+    const meta = await getMeta();
+    const R = await compute(meta.currentDay);
+    const ev = R.events.find(e => e.ward === ward && e.syndrome === syndrome && e.onset === onset);
+    if (!ev) throw new HttpError(404, 'That alert is not on the dashboard');
+    return { meta, ev };
+  }
+
+  function advisoryView({ ward, syndrome, onset }, ev, rec) {
+    const draft = draftAdvisory({ wardName: wardById(ward).name, syndrome, helpline });
+    return {
+      ward, syndrome, onset, stage: ev.stage, status: rec ? rec.status : 'draft', draft, texts: rec ? rec.texts : draft,
+      approvedBy: rec ? rec.approvedBy : null, approvedAt: rec ? rec.approvedAt : null, sentAt: rec ? rec.sentAt || null : null,
+      languages: LANGS, maxLength: MAX_LEN, helplineConfigured: !!helpline, deliveryConfigured: !!notifyResidents,
+      note: 'Marathi and Hindi drafts are machine-written templates. A native speaker must review them before any message is sent.'
+    };
+  }
+
+  async function getAdvisory(ward, syndrome, onset) {
+    const { meta, ev } = await advisoryContext(ward, syndrome, onset);
+    const rec = store.getAdvisory ? await store.getAdvisory(meta.runId, ward, syndrome, onset) : null;
+    return advisoryView({ ward, syndrome, onset }, ev, rec);
+  }
+
+  async function approveAdvisory({ ward, syndrome, onset, texts, confirmLanguages }, user) {
+    if (!store.putAdvisory) throw new HttpError(501, 'Advisories are not available on this store');
+    const { meta, ev } = await advisoryContext(ward, syndrome, onset);
+    if (confirmLanguages !== true) throw new HttpError(428, 'Confirm that you have read the English, Marathi and Hindi text before approving.');
+    const problems = checkAdvisoryTexts(texts, helpline);
+    if (problems.length) throw new HttpError(400, problems.join(' '));
+    const prior = await store.getAdvisory(meta.runId, ward, syndrome, onset);
+    if (prior && prior.status === 'sent') throw new HttpError(409, 'This advisory has already been sent and cannot be edited.');
+    const rec = { runId: meta.runId, ward, syndrome, onset, status: 'approved', texts: Object.fromEntries(LANGS.map(l => [l.id, texts[l.id].trim()])), approvedBy: user.username, approvedAt: new Date().toISOString(), languagesConfirmed: true };
+    await store.putAdvisory(rec);
+    await audit(user, 'advisory.approve', `${R0.cityLabel} ${ward} ${syndromeById(syndrome).short}: resident advisory approved`);
+    return advisoryView({ ward, syndrome, onset }, ev, rec);
+  }
+
+  async function sendAdvisory({ ward, syndrome, onset }, user) {
+    const { meta, ev } = await advisoryContext(ward, syndrome, onset);
+    const rec = store.getAdvisory ? await store.getAdvisory(meta.runId, ward, syndrome, onset) : null;
+    if (!rec || rec.status === 'draft') throw new HttpError(409, 'Nothing is approved yet. An officer must approve the text first.');
+    if (rec.status === 'sent') throw new HttpError(409, 'This advisory has already been sent.');
+    const message = LANGS.map(l => rec.texts[l.id]).join('\n\n');
+    if (!notifyResidents) {
+      await audit(user, 'advisory.preview', `${R0.cityLabel} ${ward} ${syndromeById(syndrome).short}: preview only, resident delivery is not configured`);
+      return { sent: false, preview: true, message, reason: 'Resident delivery is not configured on this server, so nothing was sent. This is the message residents would receive.', advisory: advisoryView({ ward, syndrome, onset }, ev, rec) };
+    }
+    const claimed = store.claimFlag ? await store.claimFlag(`advisory-send|${meta.runId}|${ward}|${syndrome}|${onset}|try${rec.failures || 0}`, 90) : true;
+    if (!claimed) throw new HttpError(409, 'This advisory is already being sent.');
+    try {
+      await notifyResidents(ward, `Health notice, ${wardById(ward).name}`, message);
+    } catch (err) {
+      log.error('resident delivery failed', err);
+      await store.putAdvisory({ ...rec, failures: (rec.failures || 0) + 1 });
+      throw new HttpError(502, 'Delivery failed. The advisory stays approved; try again later.');
+    }
+    const sent = { ...rec, status: 'sent', sentAt: new Date().toISOString(), sentBy: user.username };
+    await store.putAdvisory(sent);
+    await audit(user, 'advisory.send', `${R0.cityLabel} ${ward} ${syndromeById(syndrome).short}: resident advisory sent`);
+    return { sent: true, message, advisory: advisoryView({ ward, syndrome, onset }, ev, sent) };
+  }
+
   async function exportEvents(dayParam) {
     const st = await state(dayParam, { privileged: false });
     const out = buildExport(st, { city: R0.cityLabel, wardName: id => wardById(id).name, syndromeLabel: id => syndromeById(id).label });
@@ -597,5 +713,5 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return store.listAudit ? store.listAudit(n) : [];
   }
 
-  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, exportEvents, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, addCounts, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
+  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, exportEvents, getAdvisory, approveAdvisory, sendAdvisory, stockOptIn, setStockOptIn, stockPreview, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, addCounts, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }

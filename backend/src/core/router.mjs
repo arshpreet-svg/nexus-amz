@@ -126,6 +126,22 @@ export async function route(target, method, path, query = {}, body = {}, ctx = {
       }
     }
 
+    if (p === '/api/stock/optin') {
+      need('bills');
+      if (method === 'GET') return ok(await svc.stockOptIn(user));
+      if (method === 'POST') return ok(await svc.setStockOptIn({ optIn: body.optIn !== false, contact: body.contact }, user));
+    }
+    if (method === 'GET' && p === '/api/stock/preview') { need('advisory'); return ok(await svc.stockPreview(String(query.ward || ''), String(query.syndrome || ''))); }
+    if (p === '/api/advisories') {
+      need('advisory');
+      if (method === 'GET') return ok(await svc.getAdvisory(String(query.ward || ''), String(query.syndrome || ''), num(query.onset)));
+      if (method === 'POST') {
+        const a = { ward: body.ward, syndrome: body.syndrome, onset: body.onset };
+        if (body.action === 'approve') return ok(await svc.approveAdvisory({ ...a, texts: body.texts, confirmLanguages: body.confirmLanguages }, user));
+        if (body.action === 'send') return ok(await svc.sendAdvisory(a, user));
+        return { status: 400, body: { error: 'action must be approve or send' } };
+      }
+    }
     if (method === 'GET' && p === '/api/events/export') {
       need('dashboard');
       const r = await svc.exportEvents(num(query.day));

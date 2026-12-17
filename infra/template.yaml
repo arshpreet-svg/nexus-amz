@@ -31,6 +31,21 @@ Parameters:
     NoEcho: true
     Description: Optional comma-separated chemist codes. When set, bills without a valid code are stored but held apart and never counted by the detector. Leave empty to trust every bill.
 
+  ResidentDelivery:
+    Type: String
+    Default: 'off'
+    AllowedValues: ['off', 'on']
+    Description: When on, an approved resident advisory is published to one SNS topic per ward named aushadh-resident-<ward>, which must already exist with opted-in subscribers. When off, approving an advisory only records it and sending shows a preview.
+  StockReminders:
+    Type: String
+    Default: 'off'
+    AllowedValues: ['off', 'on']
+    Description: When on, an opted-in chemist can subscribe an email address or mobile number to a topic named aushadh-chemist-<ward>, and a new alert publishes a neutral stock reminder to that ward's topic. Email subscribers must confirm; SMS in India needs sender registration that this template does not set up.
+  Helpline:
+    Type: String
+    Default: ''
+    Description: Helpline number printed at the end of drafted resident advisories. Leave empty to omit it.
+
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
 
@@ -48,6 +63,11 @@ Globals:
         AI_ENABLED: !Ref AiEnabled
         DEMO_KEY: !Ref DemoKey
         CHEMIST_CODES: !Ref ChemistCodes
+        RESIDENT_DELIVERY: !Ref ResidentDelivery
+        RESIDENT_TOPIC_PREFIX: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:aushadh-resident-'
+        HELPLINE: !Ref Helpline
+        STOCK_REMINDERS: !Ref StockReminders
+        CHEMIST_TOPIC_PREFIX: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:aushadh-chemist-'
 
 Resources:
   Table:
@@ -97,6 +117,12 @@ Resources:
               Action: textract:DetectDocumentText
               Resource: '*'
             - Effect: Allow
+              Action: sns:Publish
+              Resource: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:aushadh-resident-*'
+            - Effect: Allow
+              Action: [sns:Publish, sns:CreateTopic, sns:Subscribe]
+              Resource: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:aushadh-chemist-*'
+            - Effect: Allow
               Action: bedrock-mantle:CreateInference
               Resource: '*'
       Events:
@@ -117,6 +143,9 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
         - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertTopic.TopicName }
         - Statement:
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:aushadh-chemist-*'
             - Effect: Allow
               Action: bedrock-mantle:CreateInference
               Resource: '*'

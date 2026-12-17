@@ -92,6 +92,30 @@ export function createDynamoStore(tableName, client = DynamoDBDocumentClient.fro
         ExpressionAttributeValues: { ':w': ward, ':d': day, ':delta': delta }
       }));
     },
+    async putStockOptIn(o) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('STOCK'), sk: o.username, ...o } }));
+    },
+    async getStockOptIn(username) {
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: K('STOCK'), sk: username } }));
+      if (!r.Item) return null;
+      const { pk, sk, ...rest } = r.Item;
+      return rest;
+    },
+    async deleteStockOptIn(username) {
+      await client.send(new DeleteCommand({ TableName: T, Key: { pk: K('STOCK'), sk: username } }));
+    },
+    async listStockOptIns(ward) {
+      return (await queryAll(K('STOCK'))).filter(i => i.ward === ward).map(({ pk, sk, ...rest }) => rest);
+    },
+    async putAdvisory(a) {
+      await client.send(new PutCommand({ TableName: T, Item: { pk: K('ADV'), sk: `${a.runId}#${a.ward}#${a.syndrome}#${a.onset}`, ...a, expiresAt: ttl(90) } }));
+    },
+    async getAdvisory(runId, ward, syndrome, onset) {
+      const r = await client.send(new GetCommand({ TableName: T, Key: { pk: K('ADV'), sk: `${runId}#${ward}#${syndrome}#${onset}` } }));
+      if (!r.Item) return null;
+      const { pk, sk, expiresAt, ...rest } = r.Item;
+      return { ...rest, onset: Number(rest.onset) };
+    },
     async touchChemist(ward, day, by) {
       await client.send(new UpdateCommand({
         TableName: T, Key: { pk: K('COV'), sk: `${pad(day)}#${ward}` },

@@ -7,6 +7,8 @@ export function createMemoryStore(shared = createSharedMemory()) {
   const flags = new Set(), cache = new Map();
   let bills = [];
   const coverage = new Map();
+  const advisories = new Map();
+  const stockOpt = new Map();
   const labels = new Map();
   const users = shared.users, hospital = new Map();
   const key = (ward, day) => `${day}|${ward}`;
@@ -35,6 +37,12 @@ export function createMemoryStore(shared = createSharedMemory()) {
       else it.c[field] = (it.c[field] || 0) + delta;
       days.set(k, it);
     },
+    async putStockOptIn(o) { stockOpt.set(o.username, clone(o)); },
+    async getStockOptIn(username) { const o = stockOpt.get(username); return o ? clone(o) : null; },
+    async deleteStockOptIn(username) { stockOpt.delete(username); },
+    async listStockOptIns(ward) { return [...stockOpt.values()].filter(o => o.ward === ward).map(clone); },
+    async putAdvisory(a) { advisories.set(`${a.runId}|${a.ward}|${a.syndrome}|${a.onset}`, clone(a)); },
+    async getAdvisory(runId, ward, syndrome, onset) { const a = advisories.get(`${runId}|${ward}|${syndrome}|${onset}`); return a ? clone(a) : null; },
     async touchChemist(ward, day, by) { const k = key(ward, day); if (!coverage.has(k)) coverage.set(k, new Set()); coverage.get(k).add(by); },
     async getCoverage() { return [...coverage.entries()].map(([k, set]) => { const [day, ward] = k.split('|'); return { ward, day: Number(day), n: set.size }; }); },
     async putBill(b) { bills.unshift(clone(b)); if (bills.length > 200) bills.length = 200; },

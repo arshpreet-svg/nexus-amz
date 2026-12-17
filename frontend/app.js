@@ -309,6 +309,7 @@ function renderDetail() {
     el('div', {}, el('b', { text: sc.shareRatio == null ? 'hidden' : `×${sc.shareRatio}` }), 'share of all bills')
   );
   renderExplain(ev);
+  renderResident(ev);
   renderImpact(sc, ev);
   renderAdvisory(sc, ev);
   renderTabs();
@@ -561,6 +562,26 @@ $('exportBtn').addEventListener('click', () => guarded(async () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast(`${r.count} signals exported. They are unverified signals, not case counts.`);
 }));
+$('countsFile').addEventListener('change', async e => { const f = e.target.files && e.target.files[0]; if (f) $('countsText').value = await f.text(); });
+$('countsSend').addEventListener('click', () => withBusy($('countsSend'), 'Sending', async () => {
+  const out = $('countsResult');
+  try {
+    const r = await api('POST', '/api/counts', { body: { csv: $('countsText').value } });
+    out.replaceChildren(...[
+      el('p', { class: 'note', text: r.held ? `${r.held} rows were held because no valid chemist code was supplied. Nothing was added.` : `${r.applied} ward-days added (${r.bills} bills)${r.from ? `, ${fmtIso(r.from)} to ${fmtIso(r.to)}` : ''}. ${r.skipped} rows skipped.` }),
+      ...(r.problems || []).map(p => el('p', { class: 'note', text: p }))
+    ]);
+    if (r.applied) { adviceCache.clear(); toast('Counts added.'); }
+  } catch (err) { out.replaceChildren(el('p', { class: 'note', text: err.message })); }
+}));
+$('stockOn').addEventListener('click', () => withBusy($('stockOn'), 'Saving', async () => {
+  try { await api('POST', '/api/stock/optin', { body: { contact: $('stockContact').value } }); toast('Stock reminders are on.'); await loadStock(); }
+  catch (err) { toast(err.message); }
+}));
+$('stockOff').addEventListener('click', () => withBusy($('stockOff'), 'Turning off', async () => {
+  try { await api('POST', '/api/stock/optin', { body: { optIn: false } }); toast('Stock reminders are off.'); await loadStock(); }
+  catch (err) { toast(err.message); }
+}));
 $('play').addEventListener('click', play);
 $('next').addEventListener('click', () => { playing = false; guarded(step); });
 $('reset').addEventListener('click', () => { playing = false; follow = true; adviceCache.clear(); guarded(async () => { applyState(await api('POST', '/api/sim/reset')); toast('Season restarted. Press Play season.'); }); });
@@ -580,7 +601,20 @@ function fillWardSelect() {
   $('asUser').textContent = `@${ME.username} · ${ME.roleLabel}`;
 }
 
+async function loadStock() {
+  const card = $('stockCard');
+  card.hidden = !ME || ME.role !== 'chemist';
+  if (card.hidden) return;
+  try {
+    const s = await api('GET', '/api/stock/optin');
+    $('stockOn').textContent = s.optedIn ? 'Change contact' : 'Turn on reminders';
+    $('stockOff').hidden = !s.optedIn;
+    $('stockNote').textContent = s.optedIn ? `Reminders are on (by ${s.kind === 'email' ? 'email' : 'SMS'}). An email subscription needs a confirmation click in the message we send.` : (s.available ? 'Off. You will be asked to confirm before anything is sent.' : 'Off. Reminder delivery is not configured on this server yet, so turning it on only records your choice.');
+  } catch (err) { $('stockNote').textContent = 'Unavailable: ' + err.message; }
+}
+
 async function loadMyBills() {
+  loadStock();
   if (!ME || ME.role === 'admin' || !canDo('bills')) return;
   try { myBills = (await api('GET', '/api/bills/mine')).bills; } catch { myBills = []; }
   renderFeed();
@@ -1003,4 +1037,65 @@ function renderDataQuality() {
   if (dq && dq.unknownSpikeWards && dq.unknownSpikeWards.length) parts.push(`Many bill lines could not be matched to a medicine in ${dq.unknownSpikeWards.join(', ')}. Counts there may be unreliable.`);
   box.hidden = !parts.length;
   box.replaceChildren(...parts.map(t => el('p', { text: t })));
+}
+
+let residentKey = '';
+function renderResident(ev) {
+  const box = $('residentBox');
+  if (!ev || !canDo('advisory')) { box.hidden = true; residentKey = ''; return; }
+  box.hidden = false;
+  const key = `${ev.ward}|${ev.syndrome}|${ev.onset}`;
+  if (key === residentKey && box.dataset.ready === '1') return;
+  residentKey = key;
+  box.dataset.ready = '0';
+  box.replaceChildren(el('h3', { text: 'Message to residents' }), el('p', { class: 'note', text: 'Loading the draft.' }));
+  api('GET', '/api/advisories', { query: { ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset } })
+    .then(a => { if (residentKey === key) drawResident(ev, a, box, null); })
+    .catch(err => { if (residentKey === key) box.replaceChildren(el('h3', { text: 'Message to residents' }), el('p', { class: 'note', text: 'Unavailable: ' + err.message })); });
+}
+
+function drawResident(ev, a, box, preview) {
+  box.dataset.ready = '1';
+  const sent = a.status === 'sent', approved = a.status === 'approved';
+  const areas = {};
+  const rows = a.languages.map(l => {
+    const ta = el('textarea', { rows: '4', maxlength: String(a.maxLength + 40), 'aria-label': `${l.label} message` });
+    ta.value = a.texts[l.id];
+    ta.readOnly = sent;
+    const count = el('span', { class: 'count' });
+    const upd = () => { const n = [...ta.value].length; count.textContent = `${n} / ${a.maxLength}`; count.classList.toggle('over', n > a.maxLength); };
+    ta.addEventListener('input', upd); upd();
+    areas[l.id] = ta;
+    return el('label', { class: 'lang' }, el('span', {}, el('b', { text: l.label }), ' ', count), ta);
+  });
+  const confirm = el('input', { type: 'checkbox' });
+  const when = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const status = sent ? `Sent ${a.sentAt ? when(a.sentAt) : ''}.` : approved ? `Approved by ${a.approvedBy} on ${when(a.approvedAt)}. Not sent yet.` : 'Draft. Nothing is sent until an officer approves it and presses Send.';
+  const approve = el('button', { class: 'btn primary', type: 'button', text: approved ? 'Approve changed text' : 'Approve text' });
+  const send = el('button', { class: 'btn', type: 'button', text: a.deliveryConfigured ? 'Send to residents' : 'Preview what residents would get' });
+  approve.disabled = sent; send.disabled = !approved;
+  const texts = () => Object.fromEntries(Object.entries(areas).map(([k, v]) => [k, v.value]));
+  const act = async (btn, label, fn) => withBusy(btn, label, fn);
+  approve.addEventListener('click', () => act(approve, 'Approving', async () => {
+    if (!confirm.checked) { toast('Tick the box to confirm you have read all three texts.'); return; }
+    try { drawResident(ev, await api('POST', '/api/advisories', { body: { action: 'approve', ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset, texts: texts(), confirmLanguages: true } }), box, null); toast('Approved. Press Send when ready.'); }
+    catch (err) { toast(err.message); }
+  }));
+  send.addEventListener('click', () => act(send, 'Sending', async () => {
+    try {
+      const r = await api('POST', '/api/advisories', { body: { action: 'send', ward: ev.ward, syndrome: ev.syndrome, onset: ev.onset } });
+      drawResident(ev, r.advisory, box, r.sent ? null : r);
+      toast(r.sent ? 'Sent to residents.' : 'Preview only: nothing was sent.');
+    } catch (err) { toast(err.message); }
+  }));
+  box.replaceChildren(...[
+    el('h3', { text: 'Message to residents' }),
+    el('p', { class: 'note', text: a.note }),
+    el('p', { class: 'note', text: a.helplineConfigured ? 'The helpline number is added from the server settings. No other numbers are allowed, so a message can never state a count.' : 'No helpline number is set on this server. Add one at the end of each text if you have it. No other numbers are allowed, so a message can never state a count.' }),
+    ...rows,
+    el('p', { class: 'status', text: status }),
+    sent ? null : el('label', { class: 'confirm' }, confirm, ' I have read the English, Marathi and Hindi text.'),
+    el('div', { class: 'actions' }, approve, send),
+    preview && preview.preview ? el('div', { class: 'preview' }, el('b', { text: preview.reason }), el('pre', { text: preview.message })) : null
+  ].filter(Boolean));
 }

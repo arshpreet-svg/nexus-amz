@@ -706,3 +706,15 @@ body[data-ws=live] .env{display:none}
 .dq p+p{margin-top:6px}
 .explain .flags{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--amber-50);border:1px solid #f1dfb6;font-size:13px;color:var(--ink-2)}
 .explain .flags ul{margin:6px 0 0;padding-left:18px;display:grid;gap:4px}
+
+.resident{display:grid;gap:10px}
+.resident h3{margin:0}
+.resident .lang{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+.resident textarea{width:100%;min-height:92px;padding:10px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--panel);color:var(--ink);font:inherit;font-size:13.5px;line-height:1.5;resize:vertical}
+.resident textarea[readonly]{background:var(--soft)}
+.resident .count.over{color:var(--high);font-weight:700}
+.resident .status{margin:0;font-weight:600;font-size:13px;color:var(--ink-2)}
+.resident .confirm{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink-2)}
+.resident .actions{display:flex;gap:8px;flex-wrap:wrap}
+.resident .preview{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12.5px}
+.resident .preview pre{white-space:pre-wrap;margin:8px 0 0;font:inherit}
