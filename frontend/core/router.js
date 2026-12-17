@@ -76,6 +76,10 @@ export async function route(target, method, path, query = {}, body = {}, ctx = {
       await svc.audit(user, 'bill.report', `${svc.workspace.cityLabel} ${r.ward}: ${r.items.length} medicines, ${r.syndromes.join(', ') || 'no tracked group'}${r.held ? ' (held)' : ''}`);
       return ok(r);
     }
+    if (method === 'POST' && p === '/api/counts') {
+      need('bills');
+      return ok(await svc.addCounts(body.csv, user, { trusted: ctx.chemistTrusted !== false, forcedWard: user.role === 'chemist' ? ownWard() : null }));
+    }
     if (method === 'GET' && p === '/api/bills/mine') { need('bills'); return ok({ bills: await svc.myBills(user.username) }); }
 
     if (method === 'POST' && p === '/api/hospital') {
@@ -122,6 +126,12 @@ export async function route(target, method, path, query = {}, body = {}, ctx = {
       }
     }
 
+    if (method === 'GET' && p === '/api/events/export') {
+      need('dashboard');
+      const r = await svc.exportEvents(num(query.day));
+      await svc.audit(user, 'events.export', `${svc.workspace.cityLabel}: ${r.count} signals as of ${r.date}`);
+      return ok(r);
+    }
     if (method === 'GET' && p === '/api/advice') { need('dashboard'); return ok(await svc.advice(query.ward, query.syndrome, num(query.day))); }
     if (method === 'GET' && p === '/api/scenario') { need('dashboard'); return ok(svc.scenario()); }
 

@@ -162,6 +162,7 @@ function render() {
   renderWorkspaceChrome();
   renderHero();
   renderDataQuality();
+  $('exportBtn').hidden = !canDo('dashboard');
   renderFeed();
   if (S.slim) return;
   const live = isLive();
@@ -551,6 +552,15 @@ async function guarded(fn) {
   busy = false; render();
 }
 
+$('exportBtn').addEventListener('click', () => guarded(async () => {
+  const r = await api('GET', '/api/events/export', { query: { day: S.day } });
+  const url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = r.filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(`${r.count} signals exported. They are unverified signals, not case counts.`);
+}));
 $('play').addEventListener('click', play);
 $('next').addEventListener('click', () => { playing = false; guarded(step); });
 $('reset').addEventListener('click', () => { playing = false; follow = true; adviceCache.clear(); guarded(async () => { applyState(await api('POST', '/api/sim/reset')); toast('Season restarted. Press Play season.'); }); });

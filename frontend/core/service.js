@@ -6,6 +6,7 @@ import { wardMultipliers } from './feedback.js';
 import { analyze, cusumSeries, thresholds, defaultDetector, LEVELS, DEFAULT_THRESHOLDS, WINDOW, BASELINE_DAYS, CUSUM_H, CUSUM_K } from './detect.js';
 import { classifyLines, SYNDROME_IDS, SYNDROMES, syndromeById, DICT_VERSION } from './medicines.js';
 import { flagsFor, unknownSpike } from './confounders.js';
+import { buildExport } from './export.js';
 import { templateAdvice } from './advice.js';
 import { buildExplain } from './explain.js';
 import { createAuth, publicUser, validateNewUser, passwordProblem, hashPassword, ROLES } from './auth.js';
@@ -430,6 +431,60 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { imported, skipped: problems.length, cases, from: dates[0] || null, to: dates[dates.length - 1] || null, problems: problems.slice(0, 15) };
   }
 
+  async function addCounts(csv, user, { trusted = true, forcedWard = null } = {}) {
+    if (typeof csv !== 'string' || !csv.trim()) throw new HttpError(400, 'The file is empty.');
+    if (csv.length > 200_000) throw new HttpError(413, 'The file is too large. Send up to 1,000 rows per file.');
+    const rows = parseCsv(csv);
+    if (!rows.length) throw new HttpError(400, 'No rows found. The first line must be the column headers.');
+    if (rows.length > 1000) throw new HttpError(413, 'Up to 1,000 rows per file.');
+    const cols = Object.keys(rows[0]);
+    for (const need of ['date', 'ward', 'total_bills']) if (!cols.includes(need)) throw new HttpError(400, `Missing the "${need}" column. Expected: date, ward, total_bills and any of ${SYNDROME_IDS.join(', ')}.`);
+    if (!SYNDROME_IDS.some(s => cols.includes(s))) throw new HttpError(400, `No symptom group columns found. Expected some of: ${SYNDROME_IDS.join(', ')}.`);
+    const meta = await getMeta();
+    const last = live ? Math.max(0, R0.todayIndex()) : meta.currentDay;
+    const claim = k => (store.claimFlag ? store.claimFlag(k, 90) : store.hasFlag(k).then(seen => (seen ? false : store.setFlag(k).then(() => true))));
+    const problems = [];
+    const ok = [];
+    const seen = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], line = i + 2;
+      const ward = forcedWard || r.ward;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) { problems.push(`Row ${line}: date must be YYYY-MM-DD`); continue; }
+      if (!wardById(ward)) { problems.push(`Row ${line}: unknown ward "${r.ward || ''}"`); continue; }
+      if (forcedWard && r.ward && r.ward !== forcedWard) { problems.push(`Row ${line}: ward ${r.ward} is not your ward (${forcedWard})`); continue; }
+      const day = daysBetween(R0.startDate, r.date);
+      if (day < 0 || day > last) { problems.push(`Row ${line}: ${r.date} is outside ${dayToDate(0)} to ${dayToDate(last)}`); continue; }
+      const total = Number(r.total_bills);
+      if (!Number.isInteger(total) || total < 1 || total > 100000) { problems.push(`Row ${line}: total_bills must be a whole number from 1 to 100000`); continue; }
+      const vals = [];
+      let bad = null;
+      for (const s of SYNDROME_IDS) {
+        if (r[s] === undefined || r[s] === '') continue;
+        const n = Number(r[s]);
+        if (!Number.isInteger(n) || n < 0 || n > total) { bad = `Row ${line}: ${s} "${r[s]}" must be a whole number from 0 to total_bills (${total})`; break; }
+        if (n) vals.push([s, n]);
+      }
+      if (bad) { problems.push(bad); continue; }
+      const key = `${ward}|${day}`;
+      if (seen.has(key)) { problems.push(`Row ${line}: ${ward} on ${r.date} appears twice in this file`); continue; }
+      seen.add(key);
+      ok.push({ ward, day, date: r.date, total, vals, line });
+    }
+    if (!trusted) return { applied: 0, held: ok.length, skipped: problems.length, bills: 0, problems: problems.slice(0, 15), message: 'A valid chemist code is required, so these counts were held and not added.' };
+    let applied = 0, bills = 0;
+    const dates = [];
+    for (const row of ok) {
+      if (!(await claim(`counts|${user.username}|${row.ward}|${row.day}`))) { problems.push(`Row ${row.line}: counts for ${row.ward} on ${row.date} were already sent by ${user.username}. Ask the administrator to correct recorded days.`); continue; }
+      await store.adjustDay(row.ward, row.day, 'total', row.total);
+      for (const [s, n] of row.vals) await store.adjustDay(row.ward, row.day, s, n);
+      if (store.touchChemist) await store.touchChemist(row.ward, row.day, user.username);
+      applied++; bills += row.total; dates.push(row.date);
+    }
+    dates.sort();
+    if (applied) await audit(user, 'counts.upload', `${R0.cityLabel}: ${applied} ward-days, ${bills} bills${problems.length ? `, ${problems.length} rows skipped` : ''}`);
+    return { applied, held: 0, skipped: problems.length, bills, from: dates[0] || null, to: dates[dates.length - 1] || null, problems: problems.slice(0, 15) };
+  }
+
   async function hospitalReports(username = null) {
     const meta = await getMeta();
     const rows = store.getHospital ? await store.getHospital(meta.runId) : [];
@@ -532,9 +587,15 @@ export function createService({ store, ocr = null, ai = null, notify = null, log
     return { ok: true };
   }
 
+  async function exportEvents(dayParam) {
+    const st = await state(dayParam, { privileged: false });
+    const out = buildExport(st, { city: R0.cityLabel, wardName: id => wardById(id).name, syndromeLabel: id => syndromeById(id).label });
+    return { filename: `aushadh-radar-signals-${R0.city}-${st.date}.csv`, date: st.date, count: out.rows.length, columns: out.columns, rows: out.rows, csv: out.csv };
+  }
+
   async function auditLog(n = 100) {
     return store.listAudit ? store.listAudit(n) : [];
   }
 
-  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
+  return { workspace: wsInfo, region: R0, reset, state, advance, setDay, addBill, advice, notifyNew, exportEvents, scenario, getMeta, label, auth, audit, myBills, addHospitalReport, importHospitalCsv, addCounts, dayRecords, editDay, editHospital, hospitalReports, listUsers, createUser, deleteUser, setPassword, auditLog };
 }
